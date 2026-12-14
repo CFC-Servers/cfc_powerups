@@ -58,6 +58,11 @@ class ShotgunPowerupHandler
         (ent, bullet) ->
             return unless ent == @owner
 
+            -- M9K fires penetration and ricochet bullets on a timer, using new bullet tables
+            -- These already inherit the boosted shot's damage and must not multiply again
+            tracerName = bullet.TracerName
+            return if tracerName == "m9k_effect_mad_penetration_trace" or tracerName == "m9k_effect_mad_ricochet_trace"
+
             num = bullet.Num
 
             -- Multi-bullet gun

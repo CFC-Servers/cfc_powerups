@@ -1,7 +1,3 @@
-if SERVER then
-    require( "moonloader" )
-end
-
 require( "logger" )
 
 CFCPowerups = {

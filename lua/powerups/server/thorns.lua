@@ -1,5 +1,3 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 local Effect = util.Effect
@@ -7,111 +5,81 @@ local Count = table.Count
 
 util.AddNetworkString( "CFC_Powerups-ThornsDamage" )
 
-local Parent = BasePowerup
-local Super = Parent.__base
+-- We batch up damage broadcasts to lessen the network load
+local BROADCAST_INTERVAL = 0.5 -- Seconds
+local BROADCAST_QUEUE_LIMIT = 75
 
-local POWERUP
-ThornsPowerup, POWERUP = Class.Create( "ThornsPowerup", Parent )
-
-ThornsPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.holo = self:MakeHolo()
-
-    -- We batch up damage broadcasts to lessen the network load
-    -- Interval is in seconds
-    self.LastDamageBroadcast = CurTime()
-    self.BroadcastQueue = {}
-    self.BroadcastInterval = 0.5
-    self.BroadcastQueueLimit = 75
-    self.BroadcastQueueSize = function()
-        local count = 0
-        for _, targets in pairs( self.BroadcastQueue ) do
-            count = count + Count( targets )
-        end
-
-        return count
-    end
-
-    self.passiveSoundPath = "ambient/energy/force_field_loop1.wav"
-    self.passiveSound = CreateSound( self.holo, self.passiveSoundPath )
-    self.passiveSound:SetSoundLevel( 100 )
-
-    self.TimerName = "CFC-Powerups_Thorns-" .. tostring( ply:SteamID64() )
-    self.HookName = self.TimerName
-    self.ZapperName = self.TimerName .. "-Zapper"
-
-    local damageInflictor = ents.Create( "cfc_powerup_thorns_inflictor" )
-    self.damageInflictor = damageInflictor
-    damageInflictor:SetOwner( self.owner )
-    damageInflictor:Spawn()
-
-    self:ApplyEffect()
-end
-
-function POWERUP:PlayAoeEffect()
+local function playAoeEffect( powerup )
     local effect = EffectData()
-    effect:SetEntity( self.holo )
+    effect:SetEntity( powerup.holo )
     effect:SetScale( 1 )
     effect:SetMagnitude( 12 )
 
     Effect( "TeslaHitboxes", effect, true, true )
-
-    return effect
 end
 
-function POWERUP:MakeHolo()
+local function makeHolo( powerup )
     local holo = ents.Create( "base_anim" )
 
     -- Hip
     local parentAttachment = 6
 
     holo:SetModel( "models/hunter/blocks/cube025x025x025.mdl" )
-    holo:SetPos( self.owner:GetPos() + Vector( 0, 0, 50 ) )
-    holo:SetParent( self.owner, parentAttachment )
+    holo:SetPos( powerup.owner:GetPos() + Vector( 0, 0, 50 ) )
+    holo:SetParent( powerup.owner, parentAttachment )
     holo:SetRenderMode( RENDERMODE_NONE )
     holo:DrawShadow( false )
     holo:Spawn()
     holo:CallOnRemove( "CleanupOnRemove", function()
-        self.passiveSound:Stop()
+        powerup.passiveSound:Stop()
     end )
 
     return holo
 end
 
-function POWERUP:BroadcastDamage()
-    net.Start( "CFC_Powerups-ThornsDamage" )
-    net.WriteTable( self.BroadcastQueue )
-    net.Broadcast()
+local function broadcastQueueSize( powerup )
+    local count = 0
+    for _, targets in pairs( powerup.BroadcastQueue ) do
+        count = count + Count( targets )
+    end
 
-    self.LastDamageBroadcast = CurTime()
-    self.BroadcastQueue = {}
+    return count
 end
 
-function POWERUP:QueueDamageForBroadcast( attacker, amount )
-    self.BroadcastQueue[self.owner] = self.BroadcastQueue[self.owner] or {}
-    local ownerToAttacker = self.BroadcastQueue[self.owner][attacker]
+local function broadcastDamage( powerup )
+    net.Start( "CFC_Powerups-ThornsDamage" )
+    net.WriteTable( powerup.BroadcastQueue )
+    net.Broadcast()
+
+    powerup.LastDamageBroadcast = CurTime()
+    powerup.BroadcastQueue = {}
+end
+
+local function queueDamageForBroadcast( powerup, attacker, amount )
+    local queue = powerup.BroadcastQueue
+    queue[powerup.owner] = queue[powerup.owner] or {}
+    local ownerToAttacker = queue[powerup.owner][attacker]
 
     if ownerToAttacker then
-        self.BroadcastQueue[self.owner][attacker] = self.BroadcastQueue[self.owner][attacker] + amount
+        queue[powerup.owner][attacker] = queue[powerup.owner][attacker] + amount
     else
-        self.BroadcastQueue[self.owner][attacker] = amount
+        queue[powerup.owner][attacker] = amount
     end
 
     local now = CurTime()
-    local diff = now - self.LastDamageBroadcast
+    local diff = now - powerup.LastDamageBroadcast
 
-    local overLimit = self:BroadcastQueueSize() > self.BroadcastQueueLimit
-    local expired = diff >= self.BroadcastInterval
+    local overLimit = broadcastQueueSize( powerup ) > BROADCAST_QUEUE_LIMIT
+    local expired = diff >= BROADCAST_INTERVAL
 
     if expired or overLimit then
-        self:BroadcastDamage()
+        broadcastDamage( powerup )
     end
 end
 
-function POWERUP:DamageWatcher()
+local function damageWatcher( powerup )
     return function( ent, dmg, took )
-        if ent ~= self.owner then return end
+        if ent ~= powerup.owner then return end
         if took == false then return end
 
         local attacker = dmg:GetAttacker()
@@ -127,7 +95,7 @@ function POWERUP:DamageWatcher()
         local damageScale = getConf( "thorns_return_percentage" )
         damageScale = damageScale / 100
         local reflectedAmount = math.ceil( damageAmount * damageScale )
-        local thornsInflictor = self.damageInflictor
+        local thornsInflictor = powerup.damageInflictor
 
         -- CTakeDamageInfo is a singleton, need to deal damage in a timer otherwise it'll break other PED hook listeners
         timer.Simple( 0, function()
@@ -144,61 +112,88 @@ function POWERUP:DamageWatcher()
             attacker:TakeDamageInfo( refDmg )
         end )
 
-        self:QueueDamageForBroadcast( attacker, reflectedAmount )
+        queueDamageForBroadcast( powerup, attacker, reflectedAmount )
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
 
-    self.duration = getConf( "thorns_duration" )
+local POWERUP = {
+    id = "powerup_thorns",
 
-    local damageWatcher = self:DamageWatcher()
-    hook.Add( "PostEntityTakeDamage", self.HookName, damageWatcher )
-    hook.Add( "DoPlayerDeath", self.HookName, function( ply, _, dmg )
-        damageWatcher( ply, dmg )
-    end )
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
+}
 
-    timer.Create( self.TimerName, self.duration, 1, function()
-        self:Remove()
-    end )
+function POWERUP.Init( powerup, ply )
+    powerup.holo = makeHolo( powerup )
 
-    timer.Create( self.ZapperName, 0.1, self.duration * 10, function()
-        self:PlayAoeEffect()
-    end )
+    powerup.LastDamageBroadcast = CurTime()
+    powerup.BroadcastQueue = {}
 
-    self.passiveSound:Play()
-    self.passiveSound:ChangeVolume( 0.1 )
+    powerup.passiveSoundPath = "ambient/energy/force_field_loop1.wav"
+    powerup.passiveSound = CreateSound( powerup.holo, powerup.passiveSoundPath )
+    powerup.passiveSound:SetSoundLevel( 100 )
 
-    self.owner:SetNWBool( "CFC_Powerups-HasThorns", true )
+    powerup.TimerName = "CFC-Powerups_Thorns-" .. tostring( ply:SteamID64() )
+    powerup.HookName = powerup.TimerName
+    powerup.ZapperName = powerup.TimerName .. "-Zapper"
 
-    -- NOTE: This reads the global `duration` (normally nil), not self.duration. Kept as-is to preserve behavior.
-    self.owner:ChatPrint( "You've gained " .. tostring( duration ) .. " seconds of the Thorns Powerup" )
+    local damageInflictor = ents.Create( "cfc_powerup_thorns_inflictor" )
+    powerup.damageInflictor = damageInflictor
+    damageInflictor:SetOwner( powerup.owner )
+    damageInflictor:Spawn()
 end
 
-function POWERUP:Refresh()
-    Super.Refresh( self )
-    timer.Start( self.TimerName )
-    timer.Create( self.ZapperName, 0.1, self.duration * 10, function()
-        self:PlayAoeEffect()
+function POWERUP.ApplyEffect( powerup )
+    powerup.duration = getConf( "thorns_duration" )
+
+    local watcher = damageWatcher( powerup )
+    hook.Add( "PostEntityTakeDamage", powerup.HookName, watcher )
+    hook.Add( "DoPlayerDeath", powerup.HookName, function( ply, _, dmg )
+        watcher( ply, dmg )
     end )
 
-    self.owner:ChatPrint( "You've refreshed the duration of your Thorns Powerup" )
+    timer.Create( powerup.TimerName, powerup.duration, 1, function()
+        PowerupManager.remove( powerup )
+    end )
+
+    timer.Create( powerup.ZapperName, 0.1, powerup.duration * 10, function()
+        playAoeEffect( powerup )
+    end )
+
+    powerup.passiveSound:Play()
+    powerup.passiveSound:ChangeVolume( 0.1 )
+
+    powerup.owner:SetNWBool( "CFC_Powerups-HasThorns", true )
+
+    -- BUG: This reads the global `duration` (normally nil) instead of powerup.duration. See BUGS.md
+    powerup.owner:ChatPrint( "You've gained " .. tostring( duration ) .. " seconds of the Thorns Powerup" )
 end
 
-function POWERUP:Remove()
-    Super.Remove( self )
+function POWERUP.Refresh( powerup )
+    timer.Start( powerup.TimerName )
+    timer.Create( powerup.ZapperName, 0.1, powerup.duration * 10, function()
+        playAoeEffect( powerup )
+    end )
 
-    hook.Remove( "PostEntityTakeDamage", self.HookName )
-    hook.Remove( "DoPlayerDeath", self.HookName )
-    timer.Remove( self.TimerName )
-    timer.Remove( self.ZapperName )
+    powerup.owner:ChatPrint( "You've refreshed the duration of your Thorns Powerup" )
+end
 
-    self.passiveSound:Stop()
-    local damageInflictor = self.damageInflictor
+function POWERUP.Remove( powerup )
+    hook.Remove( "PostEntityTakeDamage", powerup.HookName )
+    hook.Remove( "DoPlayerDeath", powerup.HookName )
+    timer.Remove( powerup.TimerName )
+    timer.Remove( powerup.ZapperName )
 
-    if IsValid( self.holo ) then
-        self.holo:Remove()
+    powerup.passiveSound:Stop()
+    local damageInflictor = powerup.damageInflictor
+
+    if IsValid( powerup.holo ) then
+        powerup.holo:Remove()
     end
 
     -- Remove damageInflictor after a decent delay to ensure all damage reflections finish first.
@@ -209,24 +204,10 @@ function POWERUP:Remove()
         damageInflictor:Remove()
     end )
 
-    if not IsValid( self.owner ) then return end
+    if not IsValid( powerup.owner ) then return end
 
-    self.owner:SetNWBool( "CFC_Powerups-HasThorns", false )
-    self.owner:ChatPrint( "You've lost the Thorns Powerup" )
-
-    -- TODO: Should the PowerupManager do this?
-    self.owner.Powerups[self.__class.powerupID] = nil
+    powerup.owner:SetNWBool( "CFC_Powerups-HasThorns", false )
+    powerup.owner:ChatPrint( "You've lost the Thorns Powerup" )
 end
 
-ThornsPowerup.powerupID = "powerup_thorns"
-
-ThornsPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
-}
-
-Class.Finalize( ThornsPowerup )
-
-return ThornsPowerup
+CFCPowerups.RegisterPowerup( POWERUP )

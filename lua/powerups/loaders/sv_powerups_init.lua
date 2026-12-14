@@ -4,7 +4,6 @@ include( "utils/server/sv_powerups_spawner.lua" )
 
 include( "powerups/shared/shotgun.lua" )
 
-include( "powerups/server/base.lua" )
 include( "powerups/server/cluster_combine_ball.lua" )
 include( "powerups/server/regen.lua" )
 include( "powerups/server/viper.lua" )
@@ -22,7 +21,6 @@ include( "powerups/server/phoenix.lua" )
 include( "powerups/server/super_speed.lua" )
 include( "powerups/server/curse.lua" )
 
-AddCSLuaFile( "powerups/shared/class.lua" )
 AddCSLuaFile( "powerups/shared/shotgun.lua" )
 
 AddCSLuaFile( "powerups/client/halos.lua" )
@@ -57,14 +55,14 @@ end )
 
 hook.Add( "PlayerDisconnected", "CFC_Powerups_Cleanup", function( ply )
     for _, powerup in pairs( ply.Powerups ) do
-        powerup:Remove()
+        PowerupManager.remove( powerup )
     end
 end )
 
 hook.Add( "CFC_PvP_PlayerExitPvp", "CFC_Powerups_PlayerExitPvp", function( ply )
     for _, powerup in pairs( ply.Powerups ) do
         if powerup.RequiresPvp then
-            powerup:Remove()
+            PowerupManager.remove( powerup )
         end
     end
 end )
@@ -72,7 +70,7 @@ end )
 hook.Add( "PostPlayerDeath", "CFC_Powerups_PlayerDeath", function( ply )
     for _, powerup in pairs( ply.Powerups ) do
         if powerup.RemoveOnDeath then
-            powerup:Remove()
+            PowerupManager.remove( powerup )
         end
     end
 end )

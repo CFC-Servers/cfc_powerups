@@ -1,5 +1,3 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 local Clamp = math.Clamp
 local Effect = util.Effect
@@ -118,43 +116,17 @@ local function calculateBurnDamage( damageInfo )
 end
 
 
-local Parent = BasePowerup
-local Super = Parent.__base
-
-local POWERUP
-HotshotPowerup, POWERUP = Class.Create( "HotshotPowerup", Parent )
-
-HotshotPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.timerName = "CFC_Powerups-Hotshot-" .. tostring( ply:SteamID64() )
-    local timerDuration = getConf( "hotshot_duration" )
-
-    timer.Create( self.timerName, timerDuration, 1, function()
-        self:Remove()
-    end )
-
-    self.owner:ChatPrint( "You've gained " .. timerDuration .. " seconds of the Hotshot Powerup" )
-
-    local damageInflictor = ents.Create( "cfc_powerup_hotshot_inflictor" )
-    self.damageInflictor = damageInflictor
-    damageInflictor:SetOwner( self.owner )
-    damageInflictor:Spawn()
-
-    self:ApplyEffect()
-end
-
-function POWERUP:IgniteWatcher()
+local function igniteWatcher( powerup )
     return function( ent, damageInfo, tookDamage )
         if not IsValid( ent ) then return end
         if not tookDamage then return end
-        if ent == self.owner then return end
-        if damageInfo:GetAttacker() ~= self.owner then return end
+        if ent == powerup.owner then return end
+        if damageInfo:GetAttacker() ~= powerup.owner then return end
         if not allowedToIgnite[ent:GetClass()] then return end
 
         -- Only allow if it's from the owner shooting directly with a SWEP, or if it's from the hotshot death explosion
         local inflictor = damageInfo:GetInflictor()
-        local isFromOwner = inflictor == self.owner
+        local isFromOwner = inflictor == powerup.owner
         if not ( isFromOwner or ( damageInfo:IsExplosionDamage() and inflictor:GetClass() == "cfc_powerup_hotshot_inflictor" ) ) then return end
 
         local shouldIgnite = hook.Run( "CFC_Powerups_Hotshot_ShouldIgnite" )
@@ -166,7 +138,7 @@ function POWERUP:IgniteWatcher()
         local addedFireDamage = calculateBurnDamage( damageInfo )
 
         ent.affectedByHotshot = true
-        ent.latestHotshotPowerup = self
+        ent.latestHotshotPowerup = powerup
         ent.hotshotBurningDamage = ent.hotshotBurningDamage or 0
         ent.hotshotBurningDamage = ent.hotshotBurningDamage + addedFireDamage
 
@@ -182,46 +154,57 @@ function POWERUP:IgniteWatcher()
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
-    -- Timer name is appropriate for our hook name
-    hook.Add( "PostEntityTakeDamage", self.timerName, self:IgniteWatcher() )
-end
 
-function POWERUP:Refresh()
-    Super.Refresh( self )
-    timer.Start( self.timerName )
-    self.owner:ChatPrint( "You've refreshed the duration of the Hotshot Powerup" )
-end
+local POWERUP = {
+    id = "powerup_hotshot",
 
-function POWERUP:Remove()
-    Super.Remove( self )
-    timer.Remove( self.timerName )
-    hook.Remove( "PostEntityTakeDamage", self.timerName )
-
-    self.expired = true
-
-    if IsValid( self.damageInflictor ) then
-        self.damageInflictor:Remove()
-    end
-
-    if not IsValid( self.owner ) then return end
-
-    self.owner:ChatPrint( "You've lost the Hotshot Powerup" )
-
-    -- TODO: Should the PowerupManager do this?
-    self.owner.Powerups[self.__class.powerupID] = nil
-end
-
-HotshotPowerup.powerupID = "powerup_hotshot"
-
-HotshotPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
 }
 
-Class.Finalize( HotshotPowerup )
+function POWERUP.Init( powerup, ply )
+    powerup.timerName = "CFC_Powerups-Hotshot-" .. tostring( ply:SteamID64() )
+    local timerDuration = getConf( "hotshot_duration" )
 
-return HotshotPowerup
+    timer.Create( powerup.timerName, timerDuration, 1, function()
+        PowerupManager.remove( powerup )
+    end )
+
+    powerup.owner:ChatPrint( "You've gained " .. timerDuration .. " seconds of the Hotshot Powerup" )
+
+    local damageInflictor = ents.Create( "cfc_powerup_hotshot_inflictor" )
+    powerup.damageInflictor = damageInflictor
+    damageInflictor:SetOwner( powerup.owner )
+    damageInflictor:Spawn()
+end
+
+function POWERUP.ApplyEffect( powerup )
+    -- Timer name is appropriate for our hook name
+    hook.Add( "PostEntityTakeDamage", powerup.timerName, igniteWatcher( powerup ) )
+end
+
+function POWERUP.Refresh( powerup )
+    timer.Start( powerup.timerName )
+    powerup.owner:ChatPrint( "You've refreshed the duration of the Hotshot Powerup" )
+end
+
+function POWERUP.Remove( powerup )
+    timer.Remove( powerup.timerName )
+    hook.Remove( "PostEntityTakeDamage", powerup.timerName )
+
+    powerup.expired = true
+
+    if IsValid( powerup.damageInflictor ) then
+        powerup.damageInflictor:Remove()
+    end
+
+    if not IsValid( powerup.owner ) then return end
+
+    powerup.owner:ChatPrint( "You've lost the Hotshot Powerup" )
+end
+
+CFCPowerups.RegisterPowerup( POWERUP )

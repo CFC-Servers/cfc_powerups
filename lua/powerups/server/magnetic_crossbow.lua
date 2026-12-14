@@ -1,5 +1,3 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 local IsValid = _G.IsValid
@@ -9,56 +7,27 @@ local FindInCone = ents.FindInCone
 local insert, SortByMember = table.insert, table.SortByMember
 
 
-local WatchedBolt, BOLT = Class.Create( "WatchedBolt" )
+-- Tracked bolts ==========================================================
 
-WatchedBolt.__init = function( self, bolt )
-    self.bolt = bolt
-    self.boltShooter = self.bolt:GetSaveTable()["m_hOwnerEntity"]
-    self.holo = self:createHolo()
-
-    self.movementHandler = "CFC-Powerups-TrackedBolt-" .. tostring( bolt:EntIndex() )
-    self.soundPath = getConf( "magnetic_crossbow_magnet_sound" )
-    self.soundId = nil
-
-    -- A player's center of mass is ~36 units above their position
-    self.targetOffset = Vector( 0, 0, 36 )
-    self.findAngle = cos( rad( 35 ) )
-
-    self:addTrail()
-
-    timer.Create( self.movementHandler, 0, 0, function()
-        self:handleMovement()
-    end )
-
-    self.bolt:CallOnRemove( "CFC-Powerups-Remove-Handler", function()
-        self:cleanup()
-    end )
-end
-
-function BOLT:createHolo()
+local function createBoltHolo( tracked )
     local holo = ents.Create( "base_anim" )
-    holo:SetPos( self.bolt:GetPos() )
+    holo:SetPos( tracked.bolt:GetPos() )
     holo:SetModel( "" )
     holo:SetRenderMode( RENDERMODE_NONE )
     holo:SetMoveType( MOVETYPE_NONE )
     holo:DrawShadow( false )
     holo:Spawn()
-    holo:SetParent( self.bolt )
+    holo:SetParent( tracked.bolt )
 
     return holo
 end
 
-function BOLT:startSound()
-    if self.soundId then return end
-    self.soundId = self.holo:StartLoopingSound( self.soundPath )
+local function stopBoltSound( tracked )
+    if not tracked.soundId then return end
+    tracked.holo:StopLoopingSound( tracked.soundId )
 end
 
-function BOLT:stopSound()
-    if not self.soundId then return end
-    self.holo:StopLoopingSound( self.soundId )
-end
-
-function BOLT:addTrail()
+local function addBoltTrail( tracked )
     local lingerTime = getConf( "magnetic_crossbow_effect_linger_time" )
     local color = Color( 255, 0, 0 )
     local texture = "trails/plasma"
@@ -69,8 +38,8 @@ function BOLT:addTrail()
     local endWidth = 1
     local textureRes = 1 / ( startWidth + endWidth ) * 0.5
 
-    return SpriteTrail(
-        self.holo,
+    SpriteTrail(
+        tracked.holo,
         attachmentId,
         color,
         additive,
@@ -82,60 +51,60 @@ function BOLT:addTrail()
     )
 end
 
-function BOLT:pointTowardsTarget( target )
-    local targetPos = target:GetPos() + self.targetOffset
+local function pointBoltTowardsTarget( tracked, target )
+    local targetPos = target:GetPos() + tracked.targetOffset
 
-    local newVel = targetPos - self.bolt:GetPos()
+    local newVel = targetPos - tracked.bolt:GetPos()
     -- We can either modify the current velocity with the difference, or halt it and start it again
-    -- local velDiff = newVel - self.bolt:GetVelocity()
+    -- local velDiff = newVel - tracked.bolt:GetVelocity()
 
     -- Halt the velocity
-    self.bolt:SetVelocity( self.bolt:GetVelocity() * -1 )
+    tracked.bolt:SetVelocity( tracked.bolt:GetVelocity() * -1 )
 
     -- Reset the velocity a short delay after
     timer.Simple( 0.01, function()
-        self.bolt:SetVelocity( newVel * getConf( "magnetic_crossbow_speed_multiplier" ) )
+        tracked.bolt:SetVelocity( newVel * getConf( "magnetic_crossbow_speed_multiplier" ) )
     end )
 end
 
-function BOLT:canTargetPlayer( ply )
-    if ply == self.boltShooter then return false end
+local function canTargetPlayer( tracked, ply )
+    if ply == tracked.boltShooter then return false end
     if not ply:IsPlayer() then return false end
     if not ply:Alive() then return false end
     if not ply:IsInPvp() then return false end
-    if not self.bolt:TestPVS( ply ) then return false end
+    if not tracked.bolt:TestPVS( ply ) then return false end
 
     return true
 end
 
-function BOLT:canTargetEnt( ent )
+local function canTargetEnt( tracked, ent )
     if not IsValid( ent ) then return false end
 
     local isValidNPC = ent:IsNPC() and ent:Health() > 0
-    local isValidPlayer = self:canTargetPlayer( ent )
+    local isValidPlayer = canTargetPlayer( tracked, ent )
 
     return isValidNPC or isValidPlayer
 end
 
 -- Sorted by distance
-function BOLT:getPotentialTargets()
-    local origin = self.bolt:GetPos()
+local function getPotentialTargets( tracked )
+    local origin = tracked.bolt:GetPos()
     -- TODO: Get normalized?
-    local normal = self.bolt:GetVelocity()
+    local normal = tracked.bolt:GetVelocity()
     local range = getConf( "magnetic_crossbow_cone_range" )
     local angle = cos( rad( getConf( "magnetic_crossbow_cone_arc" ) ) )
 
     -- TODO: Figure out if we can use range and angle in here
-    local potentialTargets = FindInCone( origin, normal, 300, self.findAngle )
+    local potentialTargets = FindInCone( origin, normal, 300, tracked.findAngle )
     local eligableTargets = {}
 
     for i = 1, #potentialTargets do
         local target = potentialTargets[i]
 
-        if self:canTargetEnt( target ) then
+        if canTargetEnt( tracked, target ) then
             insert( eligableTargets, {
                 target = target,
-                distanceSqr = self.bolt:GetPos():DistToSqr( target:WorldSpaceCenter() )
+                distanceSqr = tracked.bolt:GetPos():DistToSqr( target:WorldSpaceCenter() )
             } )
         end
     end
@@ -145,23 +114,22 @@ function BOLT:getPotentialTargets()
     return eligableTargets
 end
 
-function BOLT:handleMovement()
-    if not IsValid( self.bolt ) then return end
-    self.holo:SetPos( self.bolt:GetPos() )
+local function handleBoltMovement( tracked )
+    if not IsValid( tracked.bolt ) then return end
+    tracked.holo:SetPos( tracked.bolt:GetPos() )
 
-    local targets = self:getPotentialTargets()
+    local targets = getPotentialTargets( tracked )
     if not ( targets and #targets > 0 ) then return end
 
     local closestTarget = targets[1].target
     if not IsValid( closestTarget ) then return end
 
-    timer.Remove( self.movementHandler )
-    -- self:startSound()
+    timer.Remove( tracked.movementHandler )
 
     local function point()
-        if not IsValid( self.bolt ) then return end
+        if not IsValid( tracked.bolt ) then return end
         if not IsValid( closestTarget ) then return end
-        self:pointTowardsTarget( closestTarget )
+        pointBoltTowardsTarget( tracked, closestTarget )
     end
 
     point()
@@ -170,43 +138,55 @@ function BOLT:handleMovement()
     timer.Simple( 0.1, point )
 end
 
-function BOLT:cleanup()
-    self:stopSound()
+local function cleanupBolt( tracked )
+    stopBoltSound( tracked )
 
     -- We delay the removal of our holo until the trails dissipate
     local lingerTime = getConf( "magnetic_crossbow_effect_linger_time" )
     timer.Simple( lingerTime, function()
-        self.holo:Remove()
+        tracked.holo:Remove()
     end )
 end
 
+local function trackBolt( bolt )
+    local tracked = {}
+    tracked.bolt = bolt
+    tracked.boltShooter = bolt:GetSaveTable()["m_hOwnerEntity"]
+    tracked.holo = createBoltHolo( tracked )
 
-local Parent = BasePowerup
-local Super = Parent.__base
+    tracked.movementHandler = "CFC-Powerups-TrackedBolt-" .. tostring( bolt:EntIndex() )
+    tracked.soundPath = getConf( "magnetic_crossbow_magnet_sound" )
+    tracked.soundId = nil
 
-local POWERUP
-MagneticCrossbowPowerup, POWERUP = Class.Create( "MagneticCrossbowPowerup", Parent )
+    -- A player's center of mass is ~36 units above their position
+    tracked.targetOffset = Vector( 0, 0, 36 )
+    tracked.findAngle = cos( rad( 35 ) )
 
-MagneticCrossbowPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
+    addBoltTrail( tracked )
 
-    self.PowerupHookName = "CFC-Powerups_MagneticCrossbow-" .. tostring( self.owner:SteamID64() )
-    self.UsesRemaining = getConf( "magnetic_crossbow_uses" )
+    timer.Create( tracked.movementHandler, 0, 0, function()
+        handleBoltMovement( tracked )
+    end )
 
-    self:ApplyEffect()
+    bolt:CallOnRemove( "CFC-Powerups-Remove-Handler", function()
+        cleanupBolt( tracked )
+    end )
 end
 
-function POWERUP:CreateWatchedBolt( bolt )
-    self.UsesRemaining = self.UsesRemaining - 1
+-- =======================================================================
 
-    WatchedBolt( bolt )
 
-    if self.UsesRemaining == 0 then
-        self:Remove()
+local function createWatchedBolt( powerup, bolt )
+    powerup.UsesRemaining = powerup.UsesRemaining - 1
+
+    trackBolt( bolt )
+
+    if powerup.UsesRemaining == 0 then
+        PowerupManager.remove( powerup )
     end
 end
 
-function POWERUP:CrossbowWatcher()
+local function crossbowWatcher( powerup )
     return function( ent )
         if not IsValid( ent ) then return end
         if ent:GetClass() ~= "crossbow_bolt" then return end
@@ -214,50 +194,47 @@ function POWERUP:CrossbowWatcher()
         -- Wait for it to initialize fully
         timer.Simple( 0, function()
             if not IsValid( ent ) then return end
-            if ent:GetSaveTable()["m_hOwnerEntity"] ~= self.owner then return end
+            if ent:GetSaveTable()["m_hOwnerEntity"] ~= powerup.owner then return end
 
-            self:CreateWatchedBolt( ent )
+            createWatchedBolt( powerup, ent )
         end )
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
 
-    hook.Add( "OnEntityCreated", self.PowerupHookName, self:CrossbowWatcher() )
+local POWERUP = {
+    id = "powerup_magnetic_crossbow",
 
-    self.owner:ChatPrint( "You've gained " .. self.UsesRemaining .. " Magnetic Crossbow Bolts" )
-end
-
-function POWERUP:Refresh()
-    Super.Refresh( self )
-
-    local usesGained = getConf( "magnetic_crossbow_uses" )
-
-    self.UsesRemaining = self.UsesRemaining + usesGained
-    self.owner:ChatPrint( "You've gained " .. usesGained .. " extra Magnetic Crossbow Bolts (total: " .. self.UsesRemaining .. ")" )
-end
-
-function POWERUP:Remove()
-    Super.Remove( self )
-
-    hook.Remove( "OnEntityCreated", self.PowerupHookName )
-
-    self.owner:ChatPrint( "You've lost the Magnetic Crossbow Powerup" )
-
-    -- TODO: Should the PowerupManager do this?
-    self.owner.Powerups[self.__class.powerupID] = nil
-end
-
-MagneticCrossbowPowerup.powerupID = "powerup_magnetic_crossbow"
-
-MagneticCrossbowPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
 }
 
-Class.Finalize( MagneticCrossbowPowerup )
+function POWERUP.Init( powerup )
+    powerup.PowerupHookName = "CFC-Powerups_MagneticCrossbow-" .. tostring( powerup.owner:SteamID64() )
+    powerup.UsesRemaining = getConf( "magnetic_crossbow_uses" )
+end
 
-return MagneticCrossbowPowerup
+function POWERUP.ApplyEffect( powerup )
+    hook.Add( "OnEntityCreated", powerup.PowerupHookName, crossbowWatcher( powerup ) )
+
+    powerup.owner:ChatPrint( "You've gained " .. powerup.UsesRemaining .. " Magnetic Crossbow Bolts" )
+end
+
+function POWERUP.Refresh( powerup )
+    local usesGained = getConf( "magnetic_crossbow_uses" )
+
+    powerup.UsesRemaining = powerup.UsesRemaining + usesGained
+    powerup.owner:ChatPrint( "You've gained " .. usesGained .. " extra Magnetic Crossbow Bolts (total: " .. powerup.UsesRemaining .. ")" )
+end
+
+function POWERUP.Remove( powerup )
+    hook.Remove( "OnEntityCreated", powerup.PowerupHookName )
+
+    powerup.owner:ChatPrint( "You've lost the Magnetic Crossbow Powerup" )
+end
+
+CFCPowerups.RegisterPowerup( POWERUP )

@@ -1,32 +1,8 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
-local Parent = BasePowerup
-local Super = Parent.__base
-
-local POWERUP
-FeatherPowerup, POWERUP = Class.Create( "FeatherPowerup", Parent )
-
-FeatherPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.timerName = "CFC_Powerups-Feather-" .. tostring( ply:SteamID64() )
-
-    local duration = getConf( "feather_duration" )
-
-    -- NOTE: This timer only references self.Remove and never calls it, so Feather does not expire on its own.
-    -- Kept as-is to preserve the original behavior.
-    timer.Create( self.timerName, duration, 1, function()
-        return self.Remove
-    end )
-
-    self:ApplyEffect()
-end
-
-function POWERUP:CreateDamageWatcher()
+local function createDamageWatcher( powerup )
     return function( ply, damageInfo )
-        if ply ~= self.owner then return end
+        if ply ~= powerup.owner then return end
         if not damageInfo:IsFallDamage() then return end
 
         -- Blocks fall damage
@@ -34,54 +10,56 @@ function POWERUP:CreateDamageWatcher()
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
+
+local POWERUP = {
+    id = "powerup_feather",
+
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
+}
+
+function POWERUP.Init( powerup, ply )
+    powerup.timerName = "CFC_Powerups-Feather-" .. tostring( ply:SteamID64() )
+
+    local duration = getConf( "feather_duration" )
+
+    timer.Create( powerup.timerName, duration, 1, function()
+        -- BUG: This never removes the powerup, so Feather doesn't expire on its own. See BUGS.md
+    end )
+end
+
+function POWERUP.ApplyEffect( powerup )
     local gravityMult = getConf( "feather_gravity_multiplier" )
-    local baseGravity = self.owner:GetGravity()
+    local baseGravity = powerup.owner:GetGravity()
 
     local newGravity = baseGravity * gravityMult
 
-    hook.Add( "EntityTakeDamage", self.timerName, self:CreateDamageWatcher() )
+    hook.Add( "EntityTakeDamage", powerup.timerName, createDamageWatcher( powerup ) )
 
-    local owner = self.owner
+    local owner = powerup.owner
     owner.baseGravity = baseGravity
     owner:SetGravity( newGravity )
     owner:ChatPrint( "You've gained " .. getConf( "feather_duration" ) .. " seconds of the Feather Powerup" )
-
-    return owner
 end
 
-function POWERUP:Refresh()
-    Super.Refresh( self )
-    timer.Start( self.timerName )
-    self.owner:ChatPrint( "You've refreshed your duration of the Feather Powerup" )
+function POWERUP.Refresh( powerup )
+    timer.Start( powerup.timerName )
+    powerup.owner:ChatPrint( "You've refreshed your duration of the Feather Powerup" )
 end
 
-function POWERUP:Remove()
-    Super.Remove( self )
-    timer.Remove( self.timerName )
-    hook.Remove( "EntityTakeDamage", self.timerName )
+function POWERUP.Remove( powerup )
+    timer.Remove( powerup.timerName )
+    hook.Remove( "EntityTakeDamage", powerup.timerName )
 
-    if not IsValid( self.owner ) then return end
+    if not IsValid( powerup.owner ) then return end
 
-    local owner = self.owner
+    local owner = powerup.owner
     owner:SetGravity( owner.baseGravity )
-
-    self.owner:ChatPrint( "You've lost the Feather Powerup" )
-
-    -- TODO: Should the PowerupManager do this?
-    self.owner.Powerups[self.__class.powerupID] = nil
+    owner:ChatPrint( "You've lost the Feather Powerup" )
 end
 
-FeatherPowerup.powerupID = "powerup_feather"
-
-FeatherPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
-}
-
-Class.Finalize( FeatherPowerup )
-
-return FeatherPowerup
+CFCPowerups.RegisterPowerup( POWERUP )

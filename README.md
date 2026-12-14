@@ -7,7 +7,7 @@ Randomly spawning powerups
  - (optional) [CFC ULX Commands](https://github.com/CFC-Servers/cfc_ulx_commands) for the Curse powerup
 
 ## Using
-You can download the latest release from our [Releases](https://github.com/CFC-Servers/cfc_powerups/releases) tab, or you can clone this repository (or our [`lua` branch](https://github.com/CFC-Servers/cfc_powerups/tree/lua)) and use it to stay up-to-date.
+Clone this repository into your `addons` directory and pull to stay up-to-date.
 
 
 ## Adding a new powerup
@@ -18,7 +18,6 @@ You can download the latest release from our [Releases](https://github.com/CFC-S
  - Modify `lua/powerups/loaders/sv_powerups_init.lua` to `include` your powerup and `AddCSLuaFile` any clientside files you made (if applicable)
  - If needed, modify `lua/powerups/loaders/cl_powerups_init.lua` to include your clientside files (if you made any)
 
-Powerup classes are built with `lua/powerups/shared/class.lua`, a small helper that mirrors the class model this addon
-originally used (it was previously written in MoonScript). See the comment at the top of that file for details.
+Powerups are plain definition tables registered with `CFCPowerups.RegisterPowerup( definition )`. See `lua/utils/server/sv_powerups_manager.lua` and `lua/powerups/server/_template.lua` for the lifecycle hooks (`Init`, `ApplyEffect`, `Refresh`, `Remove`).
 
 And that's it! Assuming your code runs, your new powerup should work!

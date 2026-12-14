@@ -1,5 +1,3 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 local Clamp = math.Clamp
@@ -7,165 +5,151 @@ local Clamp = math.Clamp
 util.AddNetworkString( "CFC_Powerups-FluxShield-Start" )
 util.AddNetworkString( "CFC_Powerups-FluxShield-Stop" )
 
-local Parent = BasePowerup
-local Super = Parent.__base
-
-local POWERUP
-FluxShieldPowerup, POWERUP = Class.Create( "FluxShieldPowerup", Parent )
-
-FluxShieldPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.damageScale = 1
-    self.scaleDirection = "increasing"
-    self.peakPercent = 0
-
-    self.holo = self:createHolo()
-    self.soundPath = "ambient/atmosphere/city_beacon_loop1.wav"
-    self.shieldSound = CreateSound( self.holo, self.soundPath )
-    self.shieldSound:SetSoundLevel( 130 )
-
-    self.duration = getConf( "flux_shield_duration" )
-    self.maxReduction = getConf( "flux_shield_max_reduction" )
-    self.tickInterval = getConf( "flux_shield_tick_interval" )
-    self.totalTicks = self.duration / self.tickInterval
-    self.changePerTick = ( self.maxReduction / ( self.totalTicks / 2 ) ) / 100
-
-    self.durationTimer = "CFC-Powerups_FluxShield-" .. tostring( self.owner:SteamID64() )
-    self.tickTimer = self.durationTimer .. "-tick"
-    self.flipTimer = self.durationTimer .. "-flipper"
-    self.hookName = self.durationTimer
-
-    self:ApplyEffect()
-end
-
-function POWERUP:createHolo()
+local function createHolo( powerup )
     local holo = ents.Create( "base_anim" )
-    holo:SetPos( self.owner:GetPos() )
-    holo:SetParent( self.owner )
+    holo:SetPos( powerup.owner:GetPos() )
+    holo:SetParent( powerup.owner )
     holo:SetModel( "" )
     holo:SetRenderMode( RENDERMODE_NONE )
     holo:DrawShadow( false )
     holo:Spawn()
 
     holo:CallOnRemove( "StopSoundBeforeRemove", function()
-        self.shieldSound:Stop()
+        powerup.shieldSound:Stop()
     end )
 
     return holo
 end
 
-function POWERUP:StartScreenEffect()
+local function startScreenEffect( powerup )
     net.Start( "CFC_Powerups-FluxShield-Start" )
-    net.WriteUInt( self.duration, 10 )
-    net.WriteUInt( self.maxReduction, 7 )
-    net.WriteFloat( self.tickInterval )
-    net.Send( self.owner )
+    net.WriteUInt( powerup.duration, 10 )
+    net.WriteUInt( powerup.maxReduction, 7 )
+    net.WriteFloat( powerup.tickInterval )
+    net.Send( powerup.owner )
 end
 
-function POWERUP:StopScreenEffect()
+local function stopScreenEffect( powerup )
     net.Start( "CFC_Powerups-FluxShield-Stop" )
-    net.Send( self.owner )
+    net.Send( powerup.owner )
 end
 
-function POWERUP:UpdateSound()
-    self.shieldSound:ChangeVolume( self.peakPercent, self.tickInterval )
+local function updateSound( powerup )
+    powerup.shieldSound:ChangeVolume( powerup.peakPercent, powerup.tickInterval )
 end
 
-function POWERUP:UpdatePlayerColor()
+local function updatePlayerColor( powerup )
     local minColor = 80
     local diff = 255 - minColor
-    local newColor = 255 - ( diff * self.peakPercent )
+    local newColor = 255 - ( diff * powerup.peakPercent )
 
-    self.owner:SetColor( Color( newColor, newColor, newColor ) )
+    powerup.owner:SetColor( Color( newColor, newColor, newColor ) )
 end
 
-function POWERUP:PowerupTick()
-    if self.scaleDirection == "increasing" then
-        self.damageScale = self.damageScale - self.changePerTick
+local function powerupTick( powerup )
+    if powerup.scaleDirection == "increasing" then
+        powerup.damageScale = powerup.damageScale - powerup.changePerTick
     else
-        self.damageScale = self.damageScale + self.changePerTick
+        powerup.damageScale = powerup.damageScale + powerup.changePerTick
     end
 
-    self.damageScale = Clamp( self.damageScale, 0, 1 )
+    powerup.damageScale = Clamp( powerup.damageScale, 0, 1 )
 
-    self.peakPercent = ( 1 - self.damageScale ) / ( self.maxReduction / 100 )
+    powerup.peakPercent = ( 1 - powerup.damageScale ) / ( powerup.maxReduction / 100 )
 
-    self:UpdateSound()
-    self:UpdatePlayerColor()
+    updateSound( powerup )
+    updatePlayerColor( powerup )
 
-    print( "New Damage scale: " .. self.damageScale )
+    print( "New Damage scale: " .. powerup.damageScale )
 end
 
-function POWERUP:DamageWatcher()
+local function damageWatcher( powerup )
     return function( ent, dmg )
-        if ent ~= self.owner then return end
+        if ent ~= powerup.owner then return end
 
-        -- self.owner:ChatPrint( "Reducing " .. math.Round( dmg:GetDamage() ) .. " damage by " .. ( 100 - math.Round( self.damageScale * 100 ) ) .. "%" )
-        dmg:ScaleDamage( self.damageScale )
+        -- powerup.owner:ChatPrint( "Reducing " .. math.Round( dmg:GetDamage() ) .. " damage by " .. ( 100 - math.Round( powerup.damageScale * 100 ) ) .. "%" )
+        dmg:ScaleDamage( powerup.damageScale )
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
 
-    timer.Create( self.durationTimer, self.duration, 1, function()
-        self:Remove()
-    end )
+local POWERUP = {
+    id = "powerup_flux_shield",
 
-    timer.Create( self.tickTimer, self.tickInterval, self.totalTicks, function()
-        self:PowerupTick()
-    end )
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    },
 
-    timer.Create( self.flipTimer, self.duration / 2, 1, function()
-        self.scaleDirection = "decreasing"
-    end )
-
-    hook.Add( "EntityTakeDamage", self.hookName, self:DamageWatcher() )
-
-    self.owner:SetSubMaterial( 3, "models/props_combine/com_shield001a" )
-
-    self.shieldSound:Play()
-    self.shieldSound:ChangeVolume( 0 )
-
-    self:StartScreenEffect()
-
-    self.owner:ChatPrint( "You've gained " .. self.duration .. " seconds of the Flux Armor powerup" )
-end
-
-function POWERUP:Remove()
-    Super.Remove( self )
-
-    timer.Remove( self.durationTimer )
-    timer.Remove( self.tickTimer )
-    timer.Remove( self.flipTimer )
-    hook.Remove( "EntityTakeDamage", self.hookName )
-
-    self.shieldSound:Stop()
-    self.holo:Remove()
-
-    if not IsValid( self.owner ) then return end
-
-    self:StopScreenEffect()
-
-    self.owner:SetSubMaterial( 3, nil )
-    self.owner:SetColor( Color( 255, 255, 255 ) )
-
-    self.owner:ChatPrint( "You've lost the Flux Armor powerup" )
-    self.owner.Powerups[self.__class.powerupID] = nil
-end
-
-FluxShieldPowerup.powerupID = "powerup_flux_shield"
-
-FluxShieldPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
+    IsRefreshable = false
 }
 
-FluxShieldPowerup.IsRefreshable = false
+function POWERUP.Init( powerup )
+    powerup.damageScale = 1
+    powerup.scaleDirection = "increasing"
+    powerup.peakPercent = 0
 
-Class.Finalize( FluxShieldPowerup )
+    powerup.holo = createHolo( powerup )
+    powerup.soundPath = "ambient/atmosphere/city_beacon_loop1.wav"
+    powerup.shieldSound = CreateSound( powerup.holo, powerup.soundPath )
+    powerup.shieldSound:SetSoundLevel( 130 )
 
-return FluxShieldPowerup
+    powerup.duration = getConf( "flux_shield_duration" )
+    powerup.maxReduction = getConf( "flux_shield_max_reduction" )
+    powerup.tickInterval = getConf( "flux_shield_tick_interval" )
+    powerup.totalTicks = powerup.duration / powerup.tickInterval
+    powerup.changePerTick = ( powerup.maxReduction / ( powerup.totalTicks / 2 ) ) / 100
+
+    powerup.durationTimer = "CFC-Powerups_FluxShield-" .. tostring( powerup.owner:SteamID64() )
+    powerup.tickTimer = powerup.durationTimer .. "-tick"
+    powerup.flipTimer = powerup.durationTimer .. "-flipper"
+    powerup.hookName = powerup.durationTimer
+end
+
+function POWERUP.ApplyEffect( powerup )
+    timer.Create( powerup.durationTimer, powerup.duration, 1, function()
+        PowerupManager.remove( powerup )
+    end )
+
+    timer.Create( powerup.tickTimer, powerup.tickInterval, powerup.totalTicks, function()
+        powerupTick( powerup )
+    end )
+
+    timer.Create( powerup.flipTimer, powerup.duration / 2, 1, function()
+        powerup.scaleDirection = "decreasing"
+    end )
+
+    hook.Add( "EntityTakeDamage", powerup.hookName, damageWatcher( powerup ) )
+
+    powerup.owner:SetSubMaterial( 3, "models/props_combine/com_shield001a" )
+
+    powerup.shieldSound:Play()
+    powerup.shieldSound:ChangeVolume( 0 )
+
+    startScreenEffect( powerup )
+
+    powerup.owner:ChatPrint( "You've gained " .. powerup.duration .. " seconds of the Flux Armor powerup" )
+end
+
+function POWERUP.Remove( powerup )
+    timer.Remove( powerup.durationTimer )
+    timer.Remove( powerup.tickTimer )
+    timer.Remove( powerup.flipTimer )
+    hook.Remove( "EntityTakeDamage", powerup.hookName )
+
+    powerup.shieldSound:Stop()
+    powerup.holo:Remove()
+
+    if not IsValid( powerup.owner ) then return end
+
+    stopScreenEffect( powerup )
+
+    powerup.owner:SetSubMaterial( 3, nil )
+    powerup.owner:SetColor( Color( 255, 255, 255 ) )
+
+    powerup.owner:ChatPrint( "You've lost the Flux Armor powerup" )
+end
+
+CFCPowerups.RegisterPowerup( POWERUP )

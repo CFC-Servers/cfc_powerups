@@ -1,4 +1,4 @@
-local ShotgunPowerupHandler = CFCPowerups.SharedHandlers.ShotgunPowerupHandler
+local ShotgunHandler = CFCPowerups.SharedHandlers.Shotgun
 
 local shotguns = {}
 
@@ -6,7 +6,7 @@ local function removeShotgun( ownerSteamID64 )
     local shotgun = shotguns[ownerSteamID64]
     if not shotgun then return end
 
-    shotgun:Remove()
+    ShotgunHandler.Remove( shotgun )
     shotguns[ownerSteamID64] = nil
 end
 
@@ -25,7 +25,16 @@ net.Receive( "CFC_Powerups-Shotgun-Start", function()
     local owner = player.GetBySteamID64( ownerSteamID64 )
     if not IsValid( owner ) then return end
 
-    shotguns[ownerSteamID64] = ShotgunPowerupHandler( owner, singleBulletsMin, singleBulletsMax, singleDamageMult, singleSpreadMult, singleSpreadAdd, multiBulletsMult, multiDamageMult )
+    shotguns[ownerSteamID64] = ShotgunHandler.Create(
+        owner,
+        singleBulletsMin,
+        singleBulletsMax,
+        singleDamageMult,
+        singleSpreadMult,
+        singleSpreadAdd,
+        multiBulletsMult,
+        multiDamageMult
+    )
 end )
 
 net.Receive( "CFC_Powerups-Shotgun-Stop", function()

@@ -1,5 +1,3 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 local Logger = CFCPowerups.Logger
@@ -34,29 +32,14 @@ local MELEE_WEAPONS = {
     ["cfc_super_slappers"] = true
 }
 
-local Parent = BasePowerup
-local Super = Parent.__base
-
-local POWERUP
-ViperPowerup, POWERUP = Class.Create( "ViperPowerup", Parent )
-
-ViperPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.timerName = "CFC_Powerups_Viper-" .. tostring( self.owner:SteamID64() )
-    self.hookName = self.timerName
-
-    self:ApplyEffect()
-end
-
-function POWERUP:CreateDamageWatcher()
+local function createDamageWatcher( powerup )
     return function( recipient, dmg )
         if not ( IsValid( recipient ) and recipient:IsPlayer() ) then return end
 
         local attacker = dmg:GetAttacker()
 
         if not ( IsValid( attacker ) and attacker:IsPlayer() ) then return end
-        if attacker ~= self.owner then return end
+        if attacker ~= powerup.owner then return end
 
         local attackerWeapon = attacker:GetActiveWeapon()
 
@@ -72,23 +55,22 @@ function POWERUP:CreateDamageWatcher()
     end
 end
 
-function POWERUP:CreateWeaponChangeWatcher()
+local function createWeaponChangeWatcher( powerup )
     local viperMaterial = getConf( "viper_material" )
 
     return function( ply, oldWeapon, newWeapon )
         if not IsValid( newWeapon ) then return end
-        if ply ~= self.owner then return end
+        if ply ~= powerup.owner then return end
 
         local newClass = newWeapon:GetClass()
+        local owner = powerup.owner
 
         if MELEE_WEAPONS[newClass] then
-            local owner = self.owner
             owner:SetMaterialForced( viperMaterial )
             owner:DrawShadow( false )
 
             newWeapon:SetMaterial( viperMaterial )
         else
-            local owner = self.owner
             owner:SetMaterialForced( "" )
             owner:DrawShadow( true )
 
@@ -99,59 +81,60 @@ function POWERUP:CreateWeaponChangeWatcher()
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
+
+local POWERUP = {
+    id = "powerup_viper",
+
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
+}
+
+function POWERUP.Init( powerup )
+    powerup.timerName = "CFC_Powerups_Viper-" .. tostring( powerup.owner:SteamID64() )
+    powerup.hookName = powerup.timerName
+end
+
+function POWERUP.ApplyEffect( powerup )
     local duration = getConf( "viper_duration" )
-    timer.Create( self.timerName, duration, 1, function()
-        self:Remove()
+    timer.Create( powerup.timerName, duration, 1, function()
+        PowerupManager.remove( powerup )
     end )
 
-    local damageWatcher = self:CreateDamageWatcher()
-    hook.Add( "EntityTakeDamage", self.hookName, damageWatcher )
+    local damageWatcher = createDamageWatcher( powerup )
+    hook.Add( "EntityTakeDamage", powerup.hookName, damageWatcher )
 
-    local weaponChangeWatcher = self:CreateWeaponChangeWatcher()
-    hook.Add( "PlayerSwitchWeapon", self.hookName, weaponChangeWatcher )
+    local weaponChangeWatcher = createWeaponChangeWatcher( powerup )
+    hook.Add( "PlayerSwitchWeapon", powerup.hookName, weaponChangeWatcher )
 
-    self.owner:ChatPrint( "You've gained the Viper Powerup" )
+    powerup.owner:ChatPrint( "You've gained the Viper Powerup" )
 end
 
-function POWERUP:Refresh()
-    Super.Refresh( self )
-    timer.Start( self.timerName )
+function POWERUP.Refresh( powerup )
+    timer.Start( powerup.timerName )
 
-    self.owner:ChatPrint( "You've refreshed the duration of the Viper Powerup" )
+    powerup.owner:ChatPrint( "You've refreshed the duration of the Viper Powerup" )
 end
 
-function POWERUP:Remove()
-    Super.Remove( self )
-    timer.Remove( self.timerName )
-    hook.Remove( "EntityTakeDamage", self.hookName )
-    hook.Remove( "PlayerSwitchWeapon", self.hookName )
+function POWERUP.Remove( powerup )
+    timer.Remove( powerup.timerName )
+    hook.Remove( "EntityTakeDamage", powerup.hookName )
+    hook.Remove( "PlayerSwitchWeapon", powerup.hookName )
 
-    if not IsValid( self.owner ) then return end
+    if not IsValid( powerup.owner ) then return end
 
-    local owner = self.owner
+    local owner = powerup.owner
     owner:SetMaterialForced( "" )
     owner:DrawShadow( true )
     owner:ChatPrint( "You've lost the Viper Powerup" )
 
-    local weapons = self.owner:GetWeapons()
+    local weapons = owner:GetWeapons()
     for i = 1, #weapons do
         weapons[i]:SetMaterial( "" )
     end
-
-    self.owner.Powerups[self.__class.powerupID] = nil
 end
 
-ViperPowerup.powerupID = "powerup_viper"
-
-ViperPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
-}
-
-Class.Finalize( ViperPowerup )
-
-return ViperPowerup
+CFCPowerups.RegisterPowerup( POWERUP )

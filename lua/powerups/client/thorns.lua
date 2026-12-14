@@ -1,35 +1,25 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local insert, remove = table.insert, table.remove
 local DrawBeam, SetMaterial = render.DrawBeam, render.SetMaterial
 local ceil, random = math.ceil, math.random
 
+local THORN_MAT = Material( "cable/blue_elec" )
+local THORN_DURATION = 0.25
+local THORN_DAMAGE_MULT = 5
 
-local ThornManager, MANAGER = Class.Create( "ThornManager" )
+local thorns = {}
 
-ThornManager.__init = function( self )
-    self.thorns = {}
-    self.thornMat = Material( "cable/blue_elec" )
-    self.thornDuration = 0.25
-    self.thornDamageMult = 5
-
-    hook.Add( "PostDrawTranslucentRenderables", "CFC_Powerups-ThornsRenderer", function()
-        self:drawThorns()
-    end )
-end
-
-function MANAGER:getSparkSound()
+local function getSparkSound()
     local sparkNumber = random( 3, 6 )
 
     return "ambient/energy/spark" .. sparkNumber .. ".wav"
 end
 
-function MANAGER:playSparkSound( attacker )
-    local sparkSound = self:getSparkSound()
+local function playSparkSound( attacker )
+    local sparkSound = getSparkSound()
     attacker:EmitSound( sparkSound, 75, 100, 1 )
 end
 
-function MANAGER:generateThornSegments( thorn )
+local function generateThornSegments( thorn )
     local ply, attacker = thorn.ply, thorn.attacker
 
     if not IsValid( attacker ) then return end
@@ -67,52 +57,41 @@ function MANAGER:generateThornSegments( thorn )
     thorn.segments = segments
 end
 
-function MANAGER:drawThorns()
+local function drawThorns()
     local now = CurTime()
 
-    -- NOTE: This removes from self.thorns while iterating it with pairs, kept as-is to preserve behavior
-    for i, thorn in pairs( self.thorns ) do
+    -- BUG: Removes from thorns while iterating it with pairs. See BUGS.md
+    for i, thorn in pairs( thorns ) do
         local amount = thorn.amount
         local createdAt = thorn.createdAt
         local segments = thorn.segments
 
         local lifetime = now - createdAt
 
-        if lifetime > self.thornDuration then
-            remove( self.thorns, i )
+        if lifetime > THORN_DURATION then
+            remove( thorns, i )
         else
             for k, segment in pairs( segments ) do
                 local lastPos = segments[k - 1] or segment
 
-                local widthModifier = amount * self.thornDamageMult
-                local thornAge = 1 - lifetime / self.thornDuration
+                local widthModifier = amount * THORN_DAMAGE_MULT
+                local thornAge = 1 - lifetime / THORN_DURATION
                 local width = widthModifier * thornAge
 
-                SetMaterial( self.thornMat )
+                SetMaterial( THORN_MAT )
                 DrawBeam( lastPos, segment, width, 0, 0, Color( 93, 227, 232 ) )
             end
         end
     end
 end
 
-function MANAGER:addThorn( thorn )
-    self:generateThornSegments( thorn )
-    insert( self.thorns, thorn )
-    self:playSparkSound( thorn.attacker )
+local function addThorn( thorn )
+    generateThornSegments( thorn )
+    insert( thorns, thorn )
+    playSparkSound( thorn.attacker )
 end
 
-
-local Thorn = Class.Create( "Thorn" )
-
-Thorn.__init = function( self, thornyPly, attacker, amount )
-    self.ply = thornyPly
-    self.attacker = attacker
-    self.amount = amount
-    self.createdAt = CurTime()
-end
-
-
-local manager = ThornManager()
+hook.Add( "PostDrawTranslucentRenderables", "CFC_Powerups-ThornsRenderer", drawThorns )
 
 net.Receive( "CFC_Powerups-ThornsDamage", function()
     local damageData = net.ReadTable()
@@ -121,11 +100,16 @@ net.Receive( "CFC_Powerups-ThornsDamage", function()
         if IsValid( ply ) then
             for attacker, amount in pairs( attackers ) do
                 if IsValid( attacker ) then
-                    local thorn = Thorn( ply, attacker, amount )
-                    manager:addThorn( thorn )
+                    local thorn = {
+                        ply = ply,
+                        attacker = attacker,
+                        amount = amount,
+                        createdAt = CurTime()
+                    }
+                    addThorn( thorn )
 
                     -- Hard limit the amount of beams rendered by the client
-                    if #manager.thorns >= 25 then return end
+                    if #thorns >= 25 then return end
                 end
             end
         end

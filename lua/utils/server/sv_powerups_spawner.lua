@@ -23,21 +23,19 @@ PowerupSpawner = {
     end,
 
     getRandomPowerup = function( tier )
-        local CFCBasePowerup = CFCPowerups["base_cfc_powerup"]
-
-        local sumOfWeights = CFCBasePowerup.powerupTotalWeights[tier] - 1
+        local sumOfWeights = CFCPowerups.PowerupTotalWeights[tier] - 1
         local randomIndex = math.random( 0, sumOfWeights )
 
-        local powerupList = CFCBasePowerup.powerupList
+        local powerupList = CFCPowerups.PowerupList
 
         for i = 1, #powerupList do
             local powerup = powerupList[i]
 
-            if randomIndex < powerup.powerupWeights[tier] then
+            if randomIndex < powerup.weights[tier] then
                 return powerup
             end
 
-            randomIndex = randomIndex - powerup.powerupWeights[tier]
+            randomIndex = randomIndex - powerup.weights[tier]
         end
     end,
 
@@ -97,7 +95,7 @@ PowerupSpawner = {
 
             for i = 1, #spawnLocations do
                 local location = spawnLocations[i]
-                local powerupClass = PowerupSpawner.getRandomPowerup( tierName ).powerupID
+                local powerupClass = PowerupSpawner.getRandomPowerup( tierName ).id
 
                 PowerupSpawner.spawnPowerup( powerupClass, location )
             end

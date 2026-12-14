@@ -1,12 +1,10 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 local TERMINAL_VELOCITY = 3500
 local EASE_FUNC = math.ease.InQuad
 
--- NOTE: These keys are the literal strings "MOVETYPE_NONE", etc. (not the enum values), so the
--- BAD_MOVETYPES check in CantFastFall never matches. Kept as-is to preserve the original behavior.
+-- BUG: These keys are the literal strings "MOVETYPE_NONE", etc. (not the enum values), so the
+-- BAD_MOVETYPES check in cantFastFall never matches. See BUGS.md
 local BAD_MOVETYPES = {
     ["MOVETYPE_NONE"] = true,
     ["MOVETYPE_NOCLIP"] = true,
@@ -34,50 +32,9 @@ local TRAIL_AMOUNT = 5
 
 local UP_VECTOR = Vector( 0, 0, 1 )
 
-local Parent = BasePowerup
-local Super = Parent.__base
-
-local POWERUP
-GroundpoundPowerup, POWERUP = Class.Create( "GroundpoundPowerup", Parent )
-
-GroundpoundPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.hookName = "CFC_Powerups-Groundpound-" .. tostring( ply:SteamID64() )
-    self.hookNameVictim = "CFC_Powerups-Groundpound-Victim-" .. tostring( ply:SteamID64() )
-    self.nextTrailTime = 0
-    self.nextUpToSpeedSound = 0
-    self.nextUpToTerminalSpeedSound = 0
-    self.nextCrouchSound = 0
-    self.fastFalling = false
-    self.upToSpeedSound = false
-
-    self.UsesRemaining = getConf( "groundpound_uses" )
-    self.accel = getConf( "groundpound_acceleration" )
-    self.minSpeed = getConf( "groundpound_min_speed" )
-    self.baseDamage = getConf( "groundpound_base_damage" )
-    self.addedDamage = getConf( "groundpound_added_damage" )
-    self.knockbackMult = getConf( "groundpound_knockback_multiplier" )
-    self.knockbackMax = getConf( "groundpound_knockback_max" )
-
-    local rf = RecipientFilter()
-    rf:AddAllPlayers()
-
-    local damageInflictor = ents.Create( "cfc_powerup_groundpound_inflictor" )
-    self.damageInflictor = damageInflictor
-    damageInflictor:SetOwner( ply )
-    damageInflictor:Spawn()
-
-    local fallSound = CreateSound( ply, "weapons/physcannon/superphys_hold_loop.wav", rf )
-    self.fallSound = fallSound
-    fallSound:PlayEx( 0, 100 )
-
-    self:ApplyEffect()
-end
-
-function POWERUP:CreateOwnerDamageWatcher()
+local function createOwnerDamageWatcher( powerup )
     return function( victim, damageInfo )
-        if victim ~= self.owner then return end
+        if victim ~= powerup.owner then return end
         if damageInfo:IsFallDamage() then return true end -- Block fall damage
 
         if damageInfo:GetAttacker() ~= victim then return end -- Only block groundpounds from the owner
@@ -91,10 +48,10 @@ function POWERUP:CreateOwnerDamageWatcher()
     end
 end
 
-function POWERUP:CreateVictimDamageWatcher()
+local function createVictimDamageWatcher( powerup )
     return function( victim, damageInfo )
-        if victim == self.owner then return end
-        if damageInfo:GetAttacker() ~= self.owner then return end
+        if victim == powerup.owner then return end
+        if damageInfo:GetAttacker() ~= powerup.owner then return end
 
         local inflictor = damageInfo:GetInflictor()
         if not IsValid( inflictor ) then return end
@@ -104,8 +61,8 @@ function POWERUP:CreateVictimDamageWatcher()
         if not ( victim:IsPlayer() or ( IsValid( physObj ) and physObj:IsMotionEnabled() ) ) then return end
 
         -- Apply knockback to victims
-        local knockback = self.knockbackMult * damageInfo:GetDamage()
-        local dir = victim:WorldSpaceCenter() - self.owner:GetPos()
+        local knockback = powerup.knockbackMult * damageInfo:GetDamage()
+        local dir = victim:WorldSpaceCenter() - powerup.owner:GetPos()
 
         -- Force the direction to have a significant upwards angle
         -- Otherwise, it's a coin flip between barely any movement and way too much, because of Source shenanigans
@@ -114,8 +71,8 @@ function POWERUP:CreateVictimDamageWatcher()
         dir = Angle( pitch, ang.yaw, 0 ):Forward()
 
         if victim:IsPlayer() then
-            -- NOTE: clampedKnockback is unused (the unclamped knockback is applied). Kept as-is to preserve behavior.
-            local clampedKnockback = math.min( knockback, self.knockbackMax )
+            -- BUG: clampedKnockback is unused (the unclamped knockback is applied). See BUGS.md
+            local clampedKnockback = math.min( knockback, powerup.knockbackMax )
             local velToAdd = dir * knockback + Vector( 0, 0, 250 ) -- Still need to add some minumum upwards velocity to counteract ground stickiness
 
             victim:SetVelocity( velToAdd )
@@ -132,14 +89,14 @@ function POWERUP:CreateVictimDamageWatcher()
     end
 end
 
-function POWERUP:CreateFallDamageWatcher()
+local function createFallDamageWatcher( powerup )
     return function( ply, speed )
-        if ply ~= self.owner then return end
-        if not ( speed >= self.minSpeed ) then return end
-        if not self.owner:KeyDown( IN_DUCK ) then return end -- Only trigger when crouched
+        if ply ~= powerup.owner then return end
+        if not ( speed >= powerup.minSpeed ) then return end
+        if not powerup.owner:KeyDown( IN_DUCK ) then return end -- Only trigger when crouched
 
-        self.nextUpToSpeedSound = 0
-        self.nextUpToTerminalSpeedSound = 0
+        powerup.nextUpToSpeedSound = 0
+        powerup.nextUpToTerminalSpeedSound = 0
 
         local speedClamped = math.min( speed, TERMINAL_VELOCITY )
         local speedZeroToOne = speedClamped / TERMINAL_VELOCITY
@@ -148,31 +105,31 @@ function POWERUP:CreateFallDamageWatcher()
         speedOneToZero = EASE_FUNC( speedOneToZero )
         speedZeroToOne = EASE_FUNC( speedZeroToOne )
 
-        local speedAbove = speedClamped - self.minSpeed
-        local damage = self.baseDamage
-        local damageAdd = speedAbove * self.addedDamage
+        local speedAbove = speedClamped - powerup.minSpeed
+        local damage = powerup.baseDamage
+        local damageAdd = speedAbove * powerup.addedDamage
         damage = damage + damageAdd
 
         local radius = damage * RADIUS_PER_DAMAGE
 
-        local ownersPos = self.owner:WorldSpaceCenter()
+        local ownersPos = powerup.owner:WorldSpaceCenter()
 
-        util.BlastDamage( self.damageInflictor, self.owner, ownersPos, radius, damage )
+        util.BlastDamage( powerup.damageInflictor, powerup.owner, ownersPos, radius, damage )
 
-        self.UsesRemaining = self.UsesRemaining - 1
-        self.owner:ChatPrint( "You have " .. math.max( self.UsesRemaining, 0 ) .. " Groundpound uses remaining" )
+        powerup.UsesRemaining = powerup.UsesRemaining - 1
+        powerup.owner:ChatPrint( "You have " .. math.max( powerup.UsesRemaining, 0 ) .. " Groundpound uses remaining" )
 
         util.ScreenShake( ownersPos, speedZeroToOne * 40, 4, 2, 1000 ) -- big shake close
         util.ScreenShake( ownersPos, 1, 5, 5, damage * 2 ) -- small shake far away
 
-        local owner = self.owner
+        local owner = powerup.owner
 
         -- double damage for whatever we directly land on
-        local groundEntity = self.owner:GetGroundEntity()
+        local groundEntity = owner:GetGroundEntity()
         if IsValid( groundEntity ) then
             local damageInfo = DamageInfo()
-            damageInfo:SetAttacker( self.owner )
-            damageInfo:SetInflictor( self.damageInflictor )
+            damageInfo:SetAttacker( owner )
+            damageInfo:SetInflictor( powerup.damageInflictor )
             damageInfo:SetDamage( damage * DIRECTHIT_DMG_MUL )
             damageInfo:SetDamageType( DMG_BLAST )
             damageInfo:SetDamageForce( Vector( 0, 0, -damage * 10 ) )
@@ -203,16 +160,16 @@ function POWERUP:CreateFallDamageWatcher()
 
         if speedClamped > TERMINAL_VELOCITY * 0.9 then -- all powerful hit!
             owner:EmitSound( "ambient/explosions/exp2.wav", 110, 30, 0.5 ) -- echo
-            util.BlastDamage( self.damageInflictor, self.owner, ownersPos, radius * TERMINAL_EXTRABLAST_RADIUS_MUL, damage * TERMINAL_EXTRABLAST_DMGMUL ) -- OP blastdamage in a tiny, tiny radius
+            util.BlastDamage( powerup.damageInflictor, owner, ownersPos, radius * TERMINAL_EXTRABLAST_RADIUS_MUL, damage * TERMINAL_EXTRABLAST_DMGMUL ) -- OP blastdamage in a tiny, tiny radius
         end
 
         timer.Simple( 0, function() -- prediction...
-            if not IsValid( self.owner ) then return end
+            if not IsValid( powerup.owner ) then return end
 
             if speedClamped > TERMINAL_VELOCITY * 0.9 then
                 local effDat = EffectData()
                 effDat:SetOrigin( ownersPos )
-                effDat:SetEntity( self.owner )
+                effDat:SetEntity( powerup.owner )
 
                 effDat:SetScale( 1 )
                 util.Effect( "powerups_groundpound_shockwave", effDat )
@@ -232,16 +189,16 @@ function POWERUP:CreateFallDamageWatcher()
             end
         end )
 
-        if not ( self.UsesRemaining > 0 ) then
-            self:Remove()
+        if not ( powerup.UsesRemaining > 0 ) then
+            PowerupManager.remove( powerup )
         end
 
         return 0
     end
 end
 
-function POWERUP:CantFastFall()
-    local owner = self.owner
+local function cantFastFall( powerup )
+    local owner = powerup.owner
 
     if not owner:Alive() then return true end
     if owner:InVehicle() then return true end
@@ -252,37 +209,37 @@ function POWERUP:CantFastFall()
     return false
 end
 
-function POWERUP:HandleFastFallChange( cantFastFall )
-    if cantFastFall ~= self.fastFalling then return end -- No change
+local function handleFastFallChange( powerup, isBlocked )
+    if isBlocked ~= powerup.fastFalling then return end -- No change
 
-    if self.fastFalling then -- Stop fast-falling
-        self.fastFalling = false
-        self.upToSpeedSound = false
-        self.upToTerminalSpeedSound = false
-        self.fallSound:ChangeVolume( 0, FALL_SOUND_FADE_OUT )
+    if powerup.fastFalling then -- Stop fast-falling
+        powerup.fastFalling = false
+        powerup.upToSpeedSound = false
+        powerup.upToTerminalSpeedSound = false
+        powerup.fallSound:ChangeVolume( 0, FALL_SOUND_FADE_OUT )
     else -- Start fast-falling
-        self.fastFalling = true
-        self.fallSound:ChangeVolume( 1, FALL_SOUND_FADE_IN )
+        powerup.fastFalling = true
+        powerup.fallSound:ChangeVolume( 1, FALL_SOUND_FADE_IN )
 
         local now = CurTime()
 
-        if self.nextCrouchSound <= now then -- sound when starting the groundpound
-            self.owner:EmitSound( "ambient/machines/thumper_top.wav", 78, 110, 1 )
-            self.nextCrouchSound = now + 0.75 -- cooldown
+        if powerup.nextCrouchSound <= now then -- sound when starting the groundpound
+            powerup.owner:EmitSound( "ambient/machines/thumper_top.wav", 78, 110, 1 )
+            powerup.nextCrouchSound = now + 0.75 -- cooldown
         end
     end
 end
 
-function POWERUP:DoWindTrail()
+local function doWindTrail( powerup )
     if not TRAIL_ENABLED then return end
 
     local now = CurTime()
-    if now < self.nextTrailTime then return end
+    if now < powerup.nextTrailTime then return end
 
-    self.nextTrailTime = now + TRAIL_INTERVAL
+    powerup.nextTrailTime = now + TRAIL_INTERVAL
 
-    local vel = self.owner:GetVelocity()
-    local startPos = self.owner:GetPos() + self.owner:OBBCenter()
+    local vel = powerup.owner:GetVelocity()
+    local startPos = powerup.owner:GetPos() + powerup.owner:OBBCenter()
     local endPos = startPos + vel * TRAIL_INTERVAL * TRAIL_LENGTH
 
     local eff = EffectData()
@@ -297,45 +254,43 @@ function POWERUP:DoWindTrail()
 
         util.Effect( "GaussTracer", eff, true, true )
     end
-
-    return eff
 end
 
-function POWERUP:DoSpeedSounds( speed )
-    if not self.upToSpeedSound then -- sound when starting to deal damage
-        self.upToSpeedSound = true
-        if self.nextUpToSpeedSound < CurTime() then -- block spamming this sound
-            self.owner:EmitSound( "weapons/mortar/mortar_shell_incomming1.wav", 120, 100, 0.5 )
+local function doSpeedSounds( powerup, speed )
+    if not powerup.upToSpeedSound then -- sound when starting to deal damage
+        powerup.upToSpeedSound = true
+        if powerup.nextUpToSpeedSound < CurTime() then -- block spamming this sound
+            powerup.owner:EmitSound( "weapons/mortar/mortar_shell_incomming1.wav", 120, 100, 0.5 )
         end
 
-        self.nextUpToSpeedSound = CurTime() + 15
+        powerup.nextUpToSpeedSound = CurTime() + 15
     end
 
-    if speed >= TERMINAL_VELOCITY and not self.upToTerminalSpeedSound then -- sound when hitting terminal velocity
-        self.upToTerminalSpeedSound = true
-        if self.nextUpToTerminalSpeedSound < CurTime() then
+    if speed >= TERMINAL_VELOCITY and not powerup.upToTerminalSpeedSound then -- sound when hitting terminal velocity
+        powerup.upToTerminalSpeedSound = true
+        if powerup.nextUpToTerminalSpeedSound < CurTime() then
             local filter = RecipientFilter()
             filter:AddAllPlayers()
-            self.owner:EmitSound( "weapons/mortar/mortar_shell_incomming1.wav", 150, 60, 0.5, CHAN_AUTO, 0, 0, filter )
+            powerup.owner:EmitSound( "weapons/mortar/mortar_shell_incomming1.wav", 150, 60, 0.5, CHAN_AUTO, 0, 0, filter )
         end
 
-        -- NOTE: This sets nextUpToSpeedSound, not nextUpToTerminalSpeedSound. Kept as-is to preserve behavior.
-        self.nextUpToSpeedSound = CurTime() + 15
+        -- BUG: This sets nextUpToSpeedSound instead of nextUpToTerminalSpeedSound. See BUGS.md
+        powerup.nextUpToSpeedSound = CurTime() + 15
     end
 end
 
-function POWERUP:CreateThinkWatcher()
+local function createThinkWatcher( powerup )
     return function()
-        local cantFastFall = self:CantFastFall()
-        self:HandleFastFallChange( cantFastFall )
+        local isBlocked = cantFastFall( powerup )
+        handleFastFallChange( powerup, isBlocked )
 
-        if cantFastFall then return end
+        if isBlocked then return end
 
         local dt = FrameTime()
-        local vel = self.owner:GetVelocity()
+        local vel = powerup.owner:GetVelocity()
 
         -- Downwards acceleration
-        local change = -self.accel * dt
+        local change = -powerup.accel * dt
         vel.z = vel.z + change
         local velToAdd = Vector( 0, 0, change )
 
@@ -343,67 +298,90 @@ function POWERUP:CreateThinkWatcher()
         local fallSoundPitch = Lerp( speedFrac, 100, 200 )
         local fallSoundLevel = Lerp( speedFrac, 75, 150 )
 
-        self.owner:SetVelocity( velToAdd )
-        self.fallSound:ChangePitch( fallSoundPitch, dt )
-        self.fallSound:SetSoundLevel( fallSoundLevel )
+        powerup.owner:SetVelocity( velToAdd )
+        powerup.fallSound:ChangePitch( fallSoundPitch, dt )
+        powerup.fallSound:SetSoundLevel( fallSoundLevel )
 
-        if vel.z > -self.minSpeed then return end
+        if vel.z > -powerup.minSpeed then return end
 
-        self:DoSpeedSounds( -vel.z )
-        self:DoWindTrail()
+        doSpeedSounds( powerup, -vel.z )
+        doWindTrail( powerup )
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
 
-    hook.Add( "EntityTakeDamage", self.hookName, self:CreateOwnerDamageWatcher(), HOOK_HIGH ) -- Need to block self-damage before rocket jump addons detect the shockwave explosion
-    hook.Add( "EntityTakeDamage", self.hookNameVictim, self:CreateVictimDamageWatcher() ) -- Keep victim listener on normal priority, so we don't run before pvp damage blockers, etc
-    hook.Add( "GetFallDamage", self.hookName, self:CreateFallDamageWatcher(), HOOK_HIGH ) -- Handle shockwave before any addons mess with fall damage values and end the hook chain
-    hook.Add( "Think", self.hookName, self:CreateThinkWatcher() )
+local POWERUP = {
+    id = "powerup_groundpound",
 
-    self.owner:ChatPrint( "You've gained " .. self.UsesRemaining .. " Groundpound uses, crouch in the air to activate" )
-end
-
-function POWERUP:Refresh()
-    Super.Refresh( self )
-
-    local usesGained = getConf( "groundpound_uses" )
-
-    self.UsesRemaining = self.UsesRemaining + usesGained
-    self.owner:ChatPrint( "You've gained " .. usesGained .. " extra Groundpound uses (total: " .. self.UsesRemaining .. ")" )
-end
-
-function POWERUP:Remove()
-    Super.Remove( self )
-
-    hook.Remove( "EntityTakeDamage", self.hookName )
-    hook.Remove( "EntityTakeDamage", self.hookNameVictim )
-    hook.Remove( "GetFallDamage", self.hookName )
-    hook.Remove( "Think", self.hookName )
-
-    if IsValid( self.damageInflictor ) then
-        self.damageInflictor:Remove()
-    end
-
-    if not IsValid( self.owner ) then return end
-
-    self.owner:ChatPrint( "You've lost the Groundpound Powerup" )
-    self.fallSound:Stop()
-
-    -- TODO: Should the PowerupManager do this?
-    self.owner.Powerups[self.__class.powerupID] = nil
-end
-
-GroundpoundPowerup.powerupID = "powerup_groundpound"
-
-GroundpoundPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
 }
 
-Class.Finalize( GroundpoundPowerup )
+function POWERUP.Init( powerup, ply )
+    powerup.hookName = "CFC_Powerups-Groundpound-" .. tostring( ply:SteamID64() )
+    powerup.hookNameVictim = "CFC_Powerups-Groundpound-Victim-" .. tostring( ply:SteamID64() )
+    powerup.nextTrailTime = 0
+    powerup.nextUpToSpeedSound = 0
+    powerup.nextUpToTerminalSpeedSound = 0
+    powerup.nextCrouchSound = 0
+    powerup.fastFalling = false
+    powerup.upToSpeedSound = false
 
-return GroundpoundPowerup
+    powerup.UsesRemaining = getConf( "groundpound_uses" )
+    powerup.accel = getConf( "groundpound_acceleration" )
+    powerup.minSpeed = getConf( "groundpound_min_speed" )
+    powerup.baseDamage = getConf( "groundpound_base_damage" )
+    powerup.addedDamage = getConf( "groundpound_added_damage" )
+    powerup.knockbackMult = getConf( "groundpound_knockback_multiplier" )
+    powerup.knockbackMax = getConf( "groundpound_knockback_max" )
+
+    local rf = RecipientFilter()
+    rf:AddAllPlayers()
+
+    local damageInflictor = ents.Create( "cfc_powerup_groundpound_inflictor" )
+    powerup.damageInflictor = damageInflictor
+    damageInflictor:SetOwner( ply )
+    damageInflictor:Spawn()
+
+    local fallSound = CreateSound( ply, "weapons/physcannon/superphys_hold_loop.wav", rf )
+    powerup.fallSound = fallSound
+    fallSound:PlayEx( 0, 100 )
+end
+
+function POWERUP.ApplyEffect( powerup )
+    hook.Add( "EntityTakeDamage", powerup.hookName, createOwnerDamageWatcher( powerup ), HOOK_HIGH ) -- Need to block self-damage before rocket jump addons detect the shockwave explosion
+    hook.Add( "EntityTakeDamage", powerup.hookNameVictim, createVictimDamageWatcher( powerup ) ) -- Keep victim listener on normal priority, so we don't run before pvp damage blockers, etc
+    hook.Add( "GetFallDamage", powerup.hookName, createFallDamageWatcher( powerup ), HOOK_HIGH ) -- Handle shockwave before any addons mess with fall damage values and end the hook chain
+    hook.Add( "Think", powerup.hookName, createThinkWatcher( powerup ) )
+
+    powerup.owner:ChatPrint( "You've gained " .. powerup.UsesRemaining .. " Groundpound uses, crouch in the air to activate" )
+end
+
+function POWERUP.Refresh( powerup )
+    local usesGained = getConf( "groundpound_uses" )
+
+    powerup.UsesRemaining = powerup.UsesRemaining + usesGained
+    powerup.owner:ChatPrint( "You've gained " .. usesGained .. " extra Groundpound uses (total: " .. powerup.UsesRemaining .. ")" )
+end
+
+function POWERUP.Remove( powerup )
+    hook.Remove( "EntityTakeDamage", powerup.hookName )
+    hook.Remove( "EntityTakeDamage", powerup.hookNameVictim )
+    hook.Remove( "GetFallDamage", powerup.hookName )
+    hook.Remove( "Think", powerup.hookName )
+
+    if IsValid( powerup.damageInflictor ) then
+        powerup.damageInflictor:Remove()
+    end
+
+    if not IsValid( powerup.owner ) then return end
+
+    powerup.owner:ChatPrint( "You've lost the Groundpound Powerup" )
+    powerup.fallSound:Stop()
+end
+
+CFCPowerups.RegisterPowerup( POWERUP )

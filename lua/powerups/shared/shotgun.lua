@@ -1,13 +1,10 @@
-local Class = include( "powerups/shared/class.lua" )
-
 -- Some addons shoot multiple separate bullets instead of using the Num param.
 -- Put them here so they get treated properly, with the value being a function or string to get the intended bullet count.
 local FORCE_MULTI_CLASSES = { -- Direct class lookup
 
 }
 
--- NOTE: This table has no array part, so the ipairs-style loop over it in isForcedMulti never runs.
--- Kept as-is to preserve the original behavior.
+-- BUG: This table has no array part, so the ipairs-style loop over it in isForcedMulti never runs. See BUGS.md
 local FORCE_MULTI_CLASS_STARTS = { -- Anything that starts with these strings
     ["cw_"] = "Shots"
 }
@@ -41,7 +38,7 @@ local function isForcedMulti( wep )
     end
 
     -- Need to also check the gun's listed bullet count, to see if it actually shoots multiple bullets or not.
-    -- NOTE: `type( getter == "function" )` is always truthy, so this always calls getter. Kept as-is to preserve the original behavior.
+    -- BUG: `type( getter == "function" )` is always truthy, so this always calls getter. See BUGS.md
     local num = type( getter == "function" ) and getter( wep ) or wep[getter] or 1
     local forcedMulti = num > 1
 
@@ -50,36 +47,16 @@ local function isForcedMulti( wep )
     return forcedMulti
 end
 
-
--- Handles the shared logic of modifying bullets for the shotgun powerup.
-local ShotgunPowerupHandler, HANDLER = Class.Create( "ShotgunPowerupHandler" )
-
-ShotgunPowerupHandler.__init = function( self, owner, singleBulletsMin, singleBulletsMax, singleDamageMult, singleSpreadMult, singleSpreadAdd, multiBulletsMult, multiDamageMult )
-    self.owner = owner
-    self.singleBulletsMin = singleBulletsMin
-    self.singleBulletsMax = singleBulletsMax
-    self.singleDamageMult = singleDamageMult
-    self.singleSpreadMult = singleSpreadMult
-    self.singleSpreadAdd = singleSpreadAdd
-    self.multiBulletsMult = multiBulletsMult
-    self.multiDamageMult = multiDamageMult
-
-    self.ownerSteamID64 = self.owner:SteamID64()
-    self.hookName = "CFC-Powerups_Shotgun-" .. tostring( self.ownerSteamID64 )
-
-    self:ApplyEffect()
-end
-
-function HANDLER:BulletWatcher()
+local function createBulletWatcher( handler )
     return function( ent, bullet )
-        if ent ~= self.owner then return end
+        if ent ~= handler.owner then return end
 
         local num = bullet.Num
 
         -- Multi-bullet gun
         if num > 1 then
-            bullet.Num = math.ceil( bullet.Num * self.multiBulletsMult )
-            bullet.Damage = bullet.Damage * self.multiDamageMult
+            bullet.Num = math.ceil( bullet.Num * handler.multiBulletsMult )
+            bullet.Damage = bullet.Damage * handler.multiDamageMult
 
             return
         end
@@ -107,12 +84,12 @@ function HANDLER:BulletWatcher()
 
         -- Single-bullet gun
         if not isForcedMulti( wep ) then
-            bullet.Num = util.SharedRandom( seed, self.singleBulletsMin, self.singleBulletsMax )
-            bullet.Damage = bullet.Damage * self.singleDamageMult
+            bullet.Num = util.SharedRandom( seed, handler.singleBulletsMin, handler.singleBulletsMax )
+            bullet.Damage = bullet.Damage * handler.singleDamageMult
 
             local spread = bullet.Spread
-            local spreadMult = self.singleSpreadMult
-            local spreadAdd = self.singleSpreadAdd
+            local spreadMult = handler.singleSpreadMult
+            local spreadAdd = handler.singleSpreadAdd
 
             spread.x = spread.x * spreadMult + spreadAdd
             spread.y = spread.y * spreadMult + spreadAdd
@@ -121,9 +98,9 @@ function HANDLER:BulletWatcher()
         end
 
         -- Forced-multi gun
-        bullet.Damage = bullet.Damage * self.multiDamageMult
+        bullet.Damage = bullet.Damage * handler.multiDamageMult
 
-        local multiBulletsMult = self.multiBulletsMult
+        local multiBulletsMult = handler.multiBulletsMult
         local newNum = math.floor( multiBulletsMult )
         local leftover = multiBulletsMult - newNum
 
@@ -138,12 +115,33 @@ function HANDLER:BulletWatcher()
     end
 end
 
-function HANDLER:ApplyEffect()
-    hook.Add( "EntityFireBullets", self.hookName, self:BulletWatcher() )
+
+-- Handles the shared logic of modifying bullets for the shotgun powerup.
+local ShotgunHandler = {}
+
+function ShotgunHandler.Create( owner, singleBulletsMin, singleBulletsMax, singleDamageMult, singleSpreadMult, singleSpreadAdd, multiBulletsMult, multiDamageMult )
+    local ownerSteamID64 = owner:SteamID64()
+
+    local handler = {
+        owner = owner,
+        singleBulletsMin = singleBulletsMin,
+        singleBulletsMax = singleBulletsMax,
+        singleDamageMult = singleDamageMult,
+        singleSpreadMult = singleSpreadMult,
+        singleSpreadAdd = singleSpreadAdd,
+        multiBulletsMult = multiBulletsMult,
+        multiDamageMult = multiDamageMult,
+        ownerSteamID64 = ownerSteamID64,
+        hookName = "CFC-Powerups_Shotgun-" .. tostring( ownerSteamID64 )
+    }
+
+    hook.Add( "EntityFireBullets", handler.hookName, createBulletWatcher( handler ) )
+
+    return handler
 end
 
-function HANDLER:Remove()
-    hook.Remove( "EntityFireBullets", self.hookName )
+function ShotgunHandler.Remove( handler )
+    hook.Remove( "EntityFireBullets", handler.hookName )
 end
 
-CFCPowerups.SharedHandlers.ShotgunPowerupHandler = ShotgunPowerupHandler
+CFCPowerups.SharedHandlers.Shotgun = ShotgunHandler

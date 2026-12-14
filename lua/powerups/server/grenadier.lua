@@ -1,52 +1,36 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 local Rand, cos, sin = math.Rand, math.cos, math.sin
 local Create = ents.Create
 local SpriteTrail = util.SpriteTrail
 
-local Parent = BasePowerup
-local Super = Parent.__base
-
-local POWERUP
-GrenadierPowerup, POWERUP = Class.Create( "GrenadierPowerup", Parent )
-
-GrenadierPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.UsesRemaining = getConf( "grenadier_uses" )
-
-    self:ApplyEffect()
-end
-
-function POWERUP:AltFireAdjustor()
+local function altFireAdjustor( powerup )
     local altFireDelay = getConf( "grenadier_alt_fire_delay" )
 
-    local activeWeapon = self.owner:GetActiveWeapon()
+    local activeWeapon = powerup.owner:GetActiveWeapon()
     if not IsValid( activeWeapon ) then return end
     if activeWeapon:GetClass() ~= "weapon_smg1" then return end
     if not ( activeWeapon:GetNextSecondaryFire() > CurTime() + altFireDelay ) then return end
-    if self.UsesRemaining < 1 then return end
+    if powerup.UsesRemaining < 1 then return end
 
     activeWeapon:SetNextSecondaryFire( CurTime() + altFireDelay )
 
-    self.UsesRemaining = self.UsesRemaining - 1
+    powerup.UsesRemaining = powerup.UsesRemaining - 1
 end
 
-function POWERUP:NewAltFireWatcher()
+local function newAltFireWatcher( powerup )
     return function( ent )
         if ent:GetClass() ~= "grenade_ar2" then return end
-        if ent:GetOwner() ~= self.owner then return end
+        if ent:GetOwner() ~= powerup.owner then return end
         if ent.isClustered then return end
         -- TODO: Apply a trail and maybe a sound
     end
 end
 
-function POWERUP:NewExplosionWatcher()
+local function newExplosionWatcher( powerup )
     return function( ent )
         if ent:GetClass() ~= "grenade_ar2" then return end
-        if ent:GetOwner() ~= self.owner then return end
+        if ent:GetOwner() ~= powerup.owner then return end
         if ent.isClustered then return end
 
         local distanceMin = getConf( "grenadier_cluster_min_distance" )
@@ -83,7 +67,7 @@ function POWERUP:NewExplosionWatcher()
                 local cluster = Create( "grenade_ar2" )
                 cluster.isClustered = true
                 cluster:Spawn()
-                cluster:SetOwner( self.owner )
+                cluster:SetOwner( powerup.owner )
 
                 SpriteTrail( cluster, 0, Color( 255, 0, 0 ), true, 5, 1, 1, 0.8, "smoke" )
 
@@ -96,77 +80,74 @@ function POWERUP:NewExplosionWatcher()
             end
         end )
 
-        if self.UsesRemaining < 1 then
-            self:Remove()
+        if powerup.UsesRemaining < 1 then
+            PowerupManager.remove( powerup )
         end
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
+
+local POWERUP = {
+    id = "powerup_grenadier",
+
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
+}
+
+function POWERUP.Init( powerup )
+    powerup.UsesRemaining = getConf( "grenadier_uses" )
+end
+
+function POWERUP.ApplyEffect( powerup )
     -- Watch for new smgalts and set trail + properties
     -- Watch for smgalt explosions, create cluster nades
     -- Create timer to reduce smg's altfire delay
 
-    local steamID = self.owner:SteamID64()
+    local steamID = powerup.owner:SteamID64()
 
-    self.explosionWatcher = "CFC_Powerups-Grenadier-ExplosionWatcher-" .. tostring( steamID )
-    hook.Add( "EntityRemoved", self.explosionWatcher, self:NewExplosionWatcher() )
+    powerup.explosionWatcher = "CFC_Powerups-Grenadier-ExplosionWatcher-" .. tostring( steamID )
+    hook.Add( "EntityRemoved", powerup.explosionWatcher, newExplosionWatcher( powerup ) )
 
-    self.altFireWatcher = "CFC_Powerups-Grenadier-AltFireWatcher-" .. tostring( steamID )
-    hook.Add( "OnEntityCreated", self.altFireWatcher, self:NewAltFireWatcher() )
+    powerup.altFireWatcher = "CFC_Powerups-Grenadier-AltFireWatcher-" .. tostring( steamID )
+    hook.Add( "OnEntityCreated", powerup.altFireWatcher, newAltFireWatcher( powerup ) )
 
-    self.adjustorTimer = "CFC_Powerups-Grenadier-AltFireAdjustor-" .. tostring( steamID )
-    timer.Create( self.adjustorTimer, 0.1, 0, function()
-        self:AltFireAdjustor()
+    powerup.adjustorTimer = "CFC_Powerups-Grenadier-AltFireAdjustor-" .. tostring( steamID )
+    timer.Create( powerup.adjustorTimer, 0.1, 0, function()
+        altFireAdjustor( powerup )
     end )
 
     local smg1 = "weapon_smg1"
     local smg1ammo = 9
 
-    local owner = self.owner
+    local owner = powerup.owner
     owner:Give( smg1 )
     owner:GiveAmmo( 15, smg1ammo, true )
     owner:SelectWeapon( smg1 )
-    owner:ChatPrint( "You've gained " .. self.UsesRemaining .. " Grenadier rounds" )
-
-    return owner
+    owner:ChatPrint( "You've gained " .. powerup.UsesRemaining .. " Grenadier rounds" )
 end
 
-function POWERUP:Refresh()
-    Super.Refresh( self )
-
+function POWERUP.Refresh( powerup )
     local usesGained = getConf( "grenadier_uses" )
 
-    self.UsesRemaining = self.UsesRemaining + usesGained
-    self.owner:ChatPrint( "You've gained " .. usesGained .. " extra Grenadier rounds (total: " .. self.UsesRemaining .. ")" )
+    powerup.UsesRemaining = powerup.UsesRemaining + usesGained
+    powerup.owner:ChatPrint( "You've gained " .. usesGained .. " extra Grenadier rounds (total: " .. powerup.UsesRemaining .. ")" )
 end
 
-function POWERUP:Remove()
-    Super.Remove( self )
+function POWERUP.Remove( powerup )
+    timer.Remove( powerup.adjustorTimer )
+    hook.Remove( "EntityRemoved", powerup.explosionWatcher )
+    hook.Remove( "OnEntityCreated", powerup.altFireWatcher )
 
-    timer.Remove( self.adjustorTimer )
-    hook.Remove( "EntityRemoved", self.explosionWatcher )
-    hook.Remove( "OnEntityCreated", self.altFireWatcher )
+    if not IsValid( powerup.owner ) then return end
 
-    if not IsValid( self.owner ) then return end
-
-    self.owner:ChatPrint( "You've lost the Grenadier Powerup" )
-
-    -- TODO: Should the PowerupManager do this?
-    self.owner.Powerups[self.__class.powerupID] = nil
+    powerup.owner:ChatPrint( "You've lost the Grenadier Powerup" )
 end
 
-GrenadierPowerup.powerupID = "powerup_grenadier"
-
-GrenadierPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
-}
-
-Class.Finalize( GrenadierPowerup )
+CFCPowerups.RegisterPowerup( POWERUP )
 
 
 hook.Add( "EntityTakeDamage", "CFC_Powerups-Grenadier-PreventChainExplosion", function( ent, damageInfo )

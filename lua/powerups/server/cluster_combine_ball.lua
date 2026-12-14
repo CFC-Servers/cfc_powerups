@@ -1,5 +1,3 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 local CLUSTER_BALL_COLOR = Color( 255, 0, 0 )
@@ -42,43 +40,25 @@ local function configureClusterBall( ball )
     ball:EmitSound( CLUSTER_LAUNCH_SOUND, CLUSTER_LAUNCH_VOLUME )
 end
 
-
-local Parent = BasePowerup
-local Super = Parent.__base
-
-local POWERUP
-ClusterBallPowerup, POWERUP = Class.Create( "ClusterBallPowerup", Parent )
-
-ClusterBallPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    local ownerSteamID = self.owner:SteamID64()
-
-    self.PowerupHookName = "CFC_Powerups_ClusterBalls-" .. tostring( ownerSteamID )
-    self.RemainingClusterBalls = getConf( "cball_uses" )
-
-    self:ApplyEffect()
-end
-
-function POWERUP:GiveAmmo( count )
-    -- NOTE: This gives count + 1 ammo, kept as-is to preserve behavior
+local function giveAmmo( powerup, count )
+    -- BUG: This gives count + 1 ammo. See BUGS.md
     for _ = 1, count + 1 do
-        self.owner:Give( "item_ammo_ar2_altfire" )
+        powerup.owner:Give( "item_ammo_ar2_altfire" )
     end
 end
 
 -- Is the given ball a cluster created by owner?
-function POWERUP:IsClusteredByOwner( ball )
+local function isClusteredByOwner( powerup, ball )
     -- The ball keeps a reference to the spawner that made it
-    if ball:GetOwner() == self.owner then return true end
+    if ball:GetOwner() == powerup.owner then return true end
 
     local spawner = ball:GetSaveTable()["m_hSpawner"]
     if not IsValid( spawner ) then return false end
 
-    if spawner:GetOwner() == self.owner then return true end
+    if spawner:GetOwner() == powerup.owner then return true end
 end
 
-function POWERUP:MakeClusterFor( parent )
+local function makeClusterFor( powerup, parent )
     local spawner = ents.Create( "point_combine_ball_launcher" )
 
     local speed = getConf( "cball_speed" )
@@ -93,7 +73,7 @@ function POWERUP:MakeClusterFor( parent )
     spawner:SetKeyValue( "launchconenoise", 360 )
 
     spawner:Spawn()
-    spawner:SetOwner( self.owner )
+    spawner:SetOwner( powerup.owner )
 
     for _ = 0, getConf( "cball_balls_per_cluster" ) do
         spawner:Fire( "LaunchBall" )
@@ -104,26 +84,24 @@ function POWERUP:MakeClusterFor( parent )
         spawner:Fire( "kill", "", 0 )
     end )
 
-    if self.RemainingClusterBalls <= 0 then
-        -- TODO: How to tell PowerupManager to also remove?
-        -- whose responsibility is it?
+    if powerup.RemainingClusterBalls <= 0 then
         timer.Simple( 0.15, function()
-            self:Remove()
+            PowerupManager.remove( powerup )
         end )
     end
 end
 
 -- Passed into OnEntityCreated
-function POWERUP:ClusterBallWatcher()
+local function clusterBallWatcher( powerup )
     return function( thing )
         if thing:GetClass() ~= "prop_combine_ball" then return end
         if thing.IsClusteredBall then return end
 
         -- Small delay to wait for owner to be set
         timer.Simple( 0, function()
-            if self:IsClusteredByOwner( thing ) then
-                setClusterVelocity( thing, self.ParentBallVelocity )
-                thing:SetOwner( self.owner )
+            if isClusteredByOwner( powerup, thing ) then
+                setClusterVelocity( thing, powerup.ParentBallVelocity )
+                thing:SetOwner( powerup.owner )
 
                 return configureClusterBall( thing )
             end
@@ -131,72 +109,74 @@ function POWERUP:ClusterBallWatcher()
             -- FiredBy implemented by CFC PvP
             local ballOwner = thing.FiredBy or thing:GetOwner()
 
-            if ballOwner ~= self.owner then return end
+            if ballOwner ~= powerup.owner then return end
 
             local clusterDelay = getConf( "cball_cluster_delay" )
 
             timer.Simple( clusterDelay, function()
                 -- Always hold on to the last parent ball's velocity
-                self.ParentBallVelocity = thing:GetPhysicsObject():GetVelocity()
+                powerup.ParentBallVelocity = thing:GetPhysicsObject():GetVelocity()
 
-                self:MakeClusterFor( thing )
+                makeClusterFor( powerup, thing )
             end )
 
-            self.RemainingClusterBalls = self.RemainingClusterBalls - 1
+            powerup.RemainingClusterBalls = powerup.RemainingClusterBalls - 1
         end )
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
+
+local POWERUP = {
+    id = "powerup_cluster_balls",
+
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
+}
+
+function POWERUP.Init( powerup )
+    local ownerSteamID = powerup.owner:SteamID64()
+
+    powerup.PowerupHookName = "CFC_Powerups_ClusterBalls-" .. tostring( ownerSteamID )
+    powerup.RemainingClusterBalls = getConf( "cball_uses" )
+end
+
+function POWERUP.ApplyEffect( powerup )
     local ballsToCluster = getConf( "cball_uses" )
 
-    hook.Remove( "OnEntityCreated", self.PowerupHookName )
+    hook.Remove( "OnEntityCreated", powerup.PowerupHookName )
 
-    local watcher = self:ClusterBallWatcher()
-    hook.Add( "OnEntityCreated", self.PowerupHookName, watcher )
+    local watcher = clusterBallWatcher( powerup )
+    hook.Add( "OnEntityCreated", powerup.PowerupHookName, watcher )
 
     local ar2 = "weapon_ar2"
     local ar2Ammo = 2
 
-    local owner = self.owner
+    local owner = powerup.owner
     owner:Give( ar2 )
     owner:GiveAmmo( ballsToCluster, ar2Ammo, true )
     owner:SelectWeapon( ar2 )
     owner:ChatPrint( "You've gained " .. ballsToCluster .. " uses of the Cluster Combine balls." )
-
-    return owner
 end
 
-function POWERUP:Refresh()
-    Super.Refresh( self )
+function POWERUP.Refresh( powerup )
     local ballsToCluster = getConf( "cball_uses" )
 
-    self.RemainingClusterBalls = self.RemainingClusterBalls + ballsToCluster
+    powerup.RemainingClusterBalls = powerup.RemainingClusterBalls + ballsToCluster
 
-    self:GiveAmmo( ballsToCluster )
-    self.owner:ChatPrint( "You've gained " .. ballsToCluster .. " more uses of the Cluster Combine balls. (Total: " .. self.RemainingClusterBalls .. ")" )
+    giveAmmo( powerup, ballsToCluster )
+    powerup.owner:ChatPrint( "You've gained " .. ballsToCluster .. " more uses of the Cluster Combine balls. (Total: " .. powerup.RemainingClusterBalls .. ")" )
 end
 
-function POWERUP:Remove()
-    Super.Remove( self )
-    hook.Remove( "OnEntityCreated", self.PowerupHookName )
+function POWERUP.Remove( powerup )
+    hook.Remove( "OnEntityCreated", powerup.PowerupHookName )
 
-    if not IsValid( self.owner ) then return end
+    if not IsValid( powerup.owner ) then return end
 
-    self.owner:ChatPrint( "You've lost the Cluster Combine balls Powerup" )
-    self.owner.Powerups[self.__class.powerupID] = nil
+    powerup.owner:ChatPrint( "You've lost the Cluster Combine balls Powerup" )
 end
 
-ClusterBallPowerup.powerupID = "powerup_cluster_balls"
-
-ClusterBallPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
-}
-
-Class.Finalize( ClusterBallPowerup )
-
-return ClusterBallPowerup
+CFCPowerups.RegisterPowerup( POWERUP )

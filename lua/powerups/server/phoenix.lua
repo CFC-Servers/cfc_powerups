@@ -1,5 +1,3 @@
-local Class = include( "powerups/shared/class.lua" )
-
 local getConf = CFCPowerups.Config.get
 
 -- Inflictors that use damage to check for hittability, rather than actually dealing damage.
@@ -10,39 +8,19 @@ local IGNORED_INFLICTORS = {
     cfc_simple_ent_curse_grenade = true
 }
 
-local Parent = BasePowerup
-local Super = Parent.__base
+local function revive( powerup )
+    powerup.UsesRemaining = powerup.UsesRemaining - 1
+    powerup.immune = true
+    powerup.ownerModel = powerup.owner:GetModel()
 
-local POWERUP
-PhoenixPowerup, POWERUP = Class.Create( "PhoenixPowerup", Parent )
-
-PhoenixPowerup.__init = function( self, ply )
-    Parent.__init( self, ply )
-
-    self.UsesRemaining = getConf( "phoenix_uses" )
-    self.reviveHealth = getConf( "phoenix_revive_health" )
-    self.reviveArmor = getConf( "phoenix_revive_armor" )
-    self.immunityDamageMult = getConf( "phoenix_immunity_damage_multiplier" )
-    self.immunityDuration = getConf( "phoenix_immunity_duration" )
-
-    self.setModel = FindMetaTable( "Entity" ).SetModel -- CFC blocks skeleton and charple by wrapping Player:SetModel()
-
-    self:ApplyEffect()
-end
-
-function POWERUP:Revive()
-    self.UsesRemaining = self.UsesRemaining - 1
-    self.immune = true
-    self.ownerModel = self.owner:GetModel()
-
-    local maxRegenHealth = math.min( self.reviveHealth, self.owner:GetMaxHealth() )
-    local maxRegenArmor = math.min( self.reviveArmor, self.owner:GetMaxArmor() )
+    local maxRegenHealth = math.min( powerup.reviveHealth, powerup.owner:GetMaxHealth() )
+    local maxRegenArmor = math.min( powerup.reviveArmor, powerup.owner:GetMaxArmor() )
 
     do
-        local owner = self.owner
+        local owner = powerup.owner
         owner:SetHealth( 1 )
         owner:SetArmor( maxRegenArmor == 0 and 0 or 1 )
-        owner:ChatPrint( "Like a phoenix, you rise from the ashes! (" .. self.UsesRemaining .. " uses remaining)" )
+        owner:ChatPrint( "Like a phoenix, you rise from the ashes! (" .. powerup.UsesRemaining .. " uses remaining)" )
 
         local splodePitch = math.random( 80, 90 )
         owner:EmitSound( "ambient/levels/labs/electric_explosion4.wav", 75, splodePitch, 1 )
@@ -54,7 +32,7 @@ function POWERUP:Revive()
 
     do
         local eff = EffectData()
-        eff:SetOrigin( self.owner:GetPos() )
+        eff:SetOrigin( powerup.owner:GetPos() )
         eff:SetNormal( Vector( 0, 0, 1 ) )
 
         util.Effect( "VortDispel", eff, true, true )
@@ -63,7 +41,7 @@ function POWERUP:Revive()
 
     do
         local eff = EffectData()
-        eff:SetOrigin( self.owner:WorldSpaceCenter() )
+        eff:SetOrigin( powerup.owner:WorldSpaceCenter() )
         eff:SetNormal( Vector( 0, 0, -1 ) )
         eff:SetMagnitude( 50 )
 
@@ -72,37 +50,37 @@ function POWERUP:Revive()
 
     do
         local eff = EffectData()
-        eff:SetOrigin( self.owner:GetPos() )
+        eff:SetOrigin( powerup.owner:GetPos() )
         eff:SetMagnitude( 1 )
         eff:SetScale( 1 )
 
         util.Effect( "cball_explode", eff, true, true )
     end
 
-    self.setModel( self.owner, "models/player/charple.mdl" )
+    powerup.setModel( powerup.owner, "models/player/charple.mdl" )
 
     do
-        local holyMusic = CreateSound( self.owner, "music/hl2_song10.mp3" )
-        self.holyMusic = holyMusic
+        local holyMusic = CreateSound( powerup.owner, "music/hl2_song10.mp3" )
+        powerup.holyMusic = holyMusic
 
         local songPitch = math.random( 140, 160 )
         holyMusic:PlayEx( 1, songPitch )
-        holyMusic:FadeOut( self.immunityDuration )
+        holyMusic:FadeOut( powerup.immunityDuration )
     end
 
     do
-        local heartbeatSound = CreateSound( self.owner, "player/heartbeat1.wav" )
-        self.heartbeatSound = heartbeatSound
+        local heartbeatSound = CreateSound( powerup.owner, "player/heartbeat1.wav" )
+        powerup.heartbeatSound = heartbeatSound
 
         heartbeatSound:Play( 75, 80 )
     end
 
     -- slowly regen health + armor from 0
-    timer.Create( self.regenTimerName, 0.1, 0, function()
-        local good = self.immune and IsValid( self.owner )
-        if not good then return timer.Remove( self.regenTimerName ) end
+    timer.Create( powerup.regenTimerName, 0.1, 0, function()
+        local good = powerup.immune and IsValid( powerup.owner )
+        if not good then return timer.Remove( powerup.regenTimerName ) end
 
-        local owner = self.owner
+        local owner = powerup.owner
 
         local health = owner:Health()
         if health < maxRegenHealth then
@@ -121,35 +99,35 @@ function POWERUP:Revive()
         end
     end )
 
-    timer.Create( self.timerName, self.immunityDuration, 1, function()
-        self.immune = false
-        timer.Remove( self.regenTimerName )
+    timer.Create( powerup.timerName, powerup.immunityDuration, 1, function()
+        powerup.immune = false
+        timer.Remove( powerup.regenTimerName )
 
-        if IsValid( self.owner ) then
-            self.holyMusic:Stop()
-            self.holyMusic = nil
-            self.heartbeatSound:Stop()
-            self.heartbeatSound = nil
+        if IsValid( powerup.owner ) then
+            powerup.holyMusic:Stop()
+            powerup.holyMusic = nil
+            powerup.heartbeatSound:Stop()
+            powerup.heartbeatSound = nil
 
-            self.setModel( self.owner, self.ownerModel )
-            self.ownerModel = nil
+            powerup.setModel( powerup.owner, powerup.ownerModel )
+            powerup.ownerModel = nil
 
             for i = 1, 5 do
                 local pitch = Lerp( i / 5, 80, 140 )
-                self.owner:EmitSound( "ambient/machines/thumper_hit.wav", 75, pitch, 0.5 )
+                powerup.owner:EmitSound( "ambient/machines/thumper_hit.wav", 75, pitch, 0.5 )
             end
         end
 
-        if not ( self.UsesRemaining > 0 ) then
-            self:Remove()
+        if not ( powerup.UsesRemaining > 0 ) then
+            PowerupManager.remove( powerup )
         end
     end )
 end
 
-function POWERUP:DamageWatcher()
+local function damageWatcher( powerup )
     return function( victim, damageInfo )
-        if victim ~= self.owner then return end
-        if self.immune then return true end
+        if victim ~= powerup.owner then return end
+        if powerup.immune then return true end
         if not victim:Alive() then return end
 
         local newHealth = math.floor( victim:Health() - damageInfo:GetDamage() )
@@ -160,26 +138,26 @@ function POWERUP:DamageWatcher()
         local shouldIgnore = hook.Run( "CFC_Powerups-Phoenix-ShouldIgnoreDamage", victim, damageInfo )
         if shouldIgnore == true then return end
 
-        self:Revive()
+        revive( powerup )
 
         return true
     end
 end
 
-function POWERUP:DamageVictimWatcher()
+local function damageVictimWatcher( powerup )
     return function( victim, damageInfo )
-        if victim == self.owner then return end
-        if not self.immune then return end
+        if victim == powerup.owner then return end
+        if not powerup.immune then return end
 
         -- Multiplier of outgoing damage while the owner is immune
-        damageInfo:ScaleDamage( self.immunityDamageMult )
+        damageInfo:ScaleDamage( powerup.immunityDamageMult )
     end
 end
 
 -- We need EF_NO_DISSOLVE to prevent combine balls from bypassing the revive,
 --  but it also makes them not create a damage event, so we need a collision listener
 --  to deduct uses when the player is hit by a combine ball.
-function POWERUP:CollisionListener()
+local function collisionListener( powerup )
     return function( _, colData )
         local otherEnt = colData.HitEntity
         if not IsValid( otherEnt ) then return end
@@ -190,92 +168,97 @@ function POWERUP:CollisionListener()
         otherEnt._cfcPowerups_phoenix_alreadyHit = true
         otherEnt:Remove()
 
-        if not self.immune then
-            self:Revive()
+        if not powerup.immune then
+            revive( powerup )
         end
     end
 end
 
-function POWERUP:ApplyEffect()
-    Super.ApplyEffect( self )
-    local steamID = self.owner:SteamID64()
 
-    self.damageWatcherName = "CFC_Powerups-Phoenix-DamageWatcher-" .. tostring( steamID )
-    self.damageVictimWatcherName = "CFC_Powerups-Phoenix-DamageVictimWatcher-" .. tostring( steamID )
-    self.timerName = "CFC_Powerups-Phoenix-Timer-" .. tostring( steamID )
-    self.regenTimerName = "CFC_Powerups-Phoenix-Regen-Timer-" .. tostring( steamID )
-    self.collisionListenerID = self.owner:AddCallback( "PhysicsCollide", self:CollisionListener() )
+local POWERUP = {
+    id = "powerup_phoenix",
 
-    hook.Add( "EntityTakeDamage", self.damageWatcherName, self:DamageWatcher(), HOOK_LOW ) -- Low so we go after any other damage modifiers or blockers
-    hook.Add( "EntityTakeDamage", self.damageVictimWatcherName, self:DamageVictimWatcher() ) -- Normal priority
-
-    self.hadNoDissolve = self.owner:IsEFlagSet( EFL_NO_DISSOLVE )
-
-    self.owner:AddEFlags( EFL_NO_DISSOLVE ) -- Prevent combine balls from bypassing the revive
-    self.owner:ChatPrint( "You've gained " .. self.UsesRemaining .. " Phoenix round(s)" )
-end
-
-function POWERUP:Refresh()
-    Super.Refresh( self )
-
-    local usesGained = getConf( "phoenix_uses" )
-    local maxUses = getConf( "phoenix_max_uses" )
-    local oldUses = self.UsesRemaining
-    local newUses = math.min( oldUses + usesGained, maxUses )
-
-    self.UsesRemaining = newUses
-    self.owner:ChatPrint( "You've gained " .. ( newUses - oldUses ) .. " extra Phoenix round(s) (total: " .. self.UsesRemaining .. ")" )
-end
-
-function POWERUP:Remove()
-    Super.Remove( self )
-
-    timer.Remove( self.timerName )
-    timer.Remove( self.regenTimerName )
-    hook.Remove( "EntityTakeDamage", self.damageWatcherName )
-    hook.Remove( "EntityTakeDamage", self.damageVictimWatcherName )
-
-    if not IsValid( self.owner ) then return end
-
-    if self.holyMusic then
-        self.holyMusic:Stop()
-    end
-
-    if self.heartbeatSound then
-        self.heartbeatSound:Stop()
-    end
-
-    self.owner:RemoveCallback( "PhysicsCollide", self.collisionListenerID )
-
-    if not self.hadNoDissolve then
-        self.owner:RemoveEFlags( EFL_NO_DISSOLVE )
-    end
-
-    if self.ownerModel then
-        self.setModel( self.owner, self.ownerModel )
-    end
-
-    if self.UsesRemaining == 0 then
-        self.owner:ChatPrint( "You've lost the Phoenix Powerup" )
-    else
-        -- The owner died directly from :Kill() or something else
-        self.owner:ChatPrint( "The Phoenix spirit tried, but your body was unrecoverable..." )
-    end
-
-    -- TODO: Should the PowerupManager do this?
-    self.owner.Powerups[self.__class.powerupID] = nil
-end
-
-PhoenixPowerup.powerupID = "powerup_phoenix"
-
-PhoenixPowerup.powerupWeights = {
-    tier1 = 1,
-    tier2 = 1,
-    tier3 = 1,
-    tier4 = 1
+    weights = {
+        tier1 = 1,
+        tier2 = 1,
+        tier3 = 1,
+        tier4 = 1
+    }
 }
 
-Class.Finalize( PhoenixPowerup )
+function POWERUP.Init( powerup )
+    powerup.UsesRemaining = getConf( "phoenix_uses" )
+    powerup.reviveHealth = getConf( "phoenix_revive_health" )
+    powerup.reviveArmor = getConf( "phoenix_revive_armor" )
+    powerup.immunityDamageMult = getConf( "phoenix_immunity_damage_multiplier" )
+    powerup.immunityDuration = getConf( "phoenix_immunity_duration" )
+
+    powerup.setModel = FindMetaTable( "Entity" ).SetModel -- CFC blocks skeleton and charple by wrapping Player:SetModel()
+end
+
+function POWERUP.ApplyEffect( powerup )
+    local steamID = powerup.owner:SteamID64()
+
+    powerup.damageWatcherName = "CFC_Powerups-Phoenix-DamageWatcher-" .. tostring( steamID )
+    powerup.damageVictimWatcherName = "CFC_Powerups-Phoenix-DamageVictimWatcher-" .. tostring( steamID )
+    powerup.timerName = "CFC_Powerups-Phoenix-Timer-" .. tostring( steamID )
+    powerup.regenTimerName = "CFC_Powerups-Phoenix-Regen-Timer-" .. tostring( steamID )
+    powerup.collisionListenerID = powerup.owner:AddCallback( "PhysicsCollide", collisionListener( powerup ) )
+
+    hook.Add( "EntityTakeDamage", powerup.damageWatcherName, damageWatcher( powerup ), HOOK_LOW ) -- Low so we go after any other damage modifiers or blockers
+    hook.Add( "EntityTakeDamage", powerup.damageVictimWatcherName, damageVictimWatcher( powerup ) ) -- Normal priority
+
+    powerup.hadNoDissolve = powerup.owner:IsEFlagSet( EFL_NO_DISSOLVE )
+
+    powerup.owner:AddEFlags( EFL_NO_DISSOLVE ) -- Prevent combine balls from bypassing the revive
+    powerup.owner:ChatPrint( "You've gained " .. powerup.UsesRemaining .. " Phoenix round(s)" )
+end
+
+function POWERUP.Refresh( powerup )
+    local usesGained = getConf( "phoenix_uses" )
+    local maxUses = getConf( "phoenix_max_uses" )
+    local oldUses = powerup.UsesRemaining
+    local newUses = math.min( oldUses + usesGained, maxUses )
+
+    powerup.UsesRemaining = newUses
+    powerup.owner:ChatPrint( "You've gained " .. ( newUses - oldUses ) .. " extra Phoenix round(s) (total: " .. powerup.UsesRemaining .. ")" )
+end
+
+function POWERUP.Remove( powerup )
+    timer.Remove( powerup.timerName )
+    timer.Remove( powerup.regenTimerName )
+    hook.Remove( "EntityTakeDamage", powerup.damageWatcherName )
+    hook.Remove( "EntityTakeDamage", powerup.damageVictimWatcherName )
+
+    if not IsValid( powerup.owner ) then return end
+
+    if powerup.holyMusic then
+        powerup.holyMusic:Stop()
+    end
+
+    if powerup.heartbeatSound then
+        powerup.heartbeatSound:Stop()
+    end
+
+    powerup.owner:RemoveCallback( "PhysicsCollide", powerup.collisionListenerID )
+
+    if not powerup.hadNoDissolve then
+        powerup.owner:RemoveEFlags( EFL_NO_DISSOLVE )
+    end
+
+    if powerup.ownerModel then
+        powerup.setModel( powerup.owner, powerup.ownerModel )
+    end
+
+    if powerup.UsesRemaining == 0 then
+        powerup.owner:ChatPrint( "You've lost the Phoenix Powerup" )
+    else
+        -- The owner died directly from :Kill() or something else
+        powerup.owner:ChatPrint( "The Phoenix spirit tried, but your body was unrecoverable..." )
+    end
+end
+
+CFCPowerups.RegisterPowerup( POWERUP )
 
 
 hook.Add( "CFC_Powerups_DisallowGetPowerup", "CFC_Powerups-Phoenix-EnforceUseLimit", function( _, powerupId, existingPowerup )

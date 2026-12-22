@@ -4,7 +4,6 @@ local FORCE_MULTI_CLASSES = { -- Direct class lookup
 
 }
 
--- BUG: This table has no array part, so the ipairs-style loop over it in isForcedMulti never runs. See BUGS.md
 local FORCE_MULTI_CLASS_STARTS = { -- Anything that starts with these strings
     ["cw_"] = "Shots"
 }
@@ -21,9 +20,7 @@ local function isForcedMulti( wep )
     local getter = FORCE_MULTI_CLASSES[wepClass]
 
     if not getter then
-        for i = 1, #FORCE_MULTI_CLASS_STARTS do
-            local start, newGetter = FORCE_MULTI_CLASS_STARTS[i]
-
+        for start, newGetter in pairs( FORCE_MULTI_CLASS_STARTS ) do
             if string.StartsWith( wepClass, start ) then
                 getter = newGetter
                 break
@@ -38,8 +35,14 @@ local function isForcedMulti( wep )
     end
 
     -- Need to also check the gun's listed bullet count, to see if it actually shoots multiple bullets or not.
-    -- BUG: `type( getter == "function" )` is always truthy, so this always calls getter. See BUGS.md
-    local num = type( getter == "function" ) and getter( wep ) or wep[getter] or 1
+    local num
+    if isfunction( getter ) then
+        num = getter( wep )
+    else
+        num = wep[getter]
+    end
+
+    num = tonumber( num ) or 1
     local forcedMulti = num > 1
 
     forceMultiClassCache[wepClass] = forcedMulti

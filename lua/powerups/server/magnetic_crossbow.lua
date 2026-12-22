@@ -94,8 +94,7 @@ local function getPotentialTargets( tracked )
     local range = getConf( "magnetic_crossbow_cone_range" )
     local angle = cos( rad( getConf( "magnetic_crossbow_cone_arc" ) ) )
 
-    -- TODO: Figure out if we can use range and angle in here
-    local potentialTargets = FindInCone( origin, normal, 300, tracked.findAngle )
+    local potentialTargets = FindInCone( origin, normal, range, angle )
     local eligableTargets = {}
 
     for i = 1, #potentialTargets do
@@ -160,7 +159,6 @@ local function trackBolt( bolt )
 
     -- A player's center of mass is ~36 units above their position
     tracked.targetOffset = Vector( 0, 0, 36 )
-    tracked.findAngle = cos( rad( 35 ) )
 
     addBoltTrail( tracked )
 

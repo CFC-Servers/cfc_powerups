@@ -202,7 +202,7 @@ end
 function POWERUP.Remove( powerup )
     timer.Remove( powerup.hookName )
     hook.Remove( "EntityTakeDamage", powerup.hookName )
-    -- BUG: PostPlayerDeath hook is never removed. See BUGS.md
+    hook.Remove( "PostPlayerDeath", powerup.hookName )
 
     net.Start( "CFC_Powerups-Curse-Stop" )
     net.WriteString( powerup.ownerSteamID64 )

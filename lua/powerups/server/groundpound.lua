@@ -3,13 +3,11 @@ local getConf = CFCPowerups.Config.get
 local TERMINAL_VELOCITY = 3500
 local EASE_FUNC = math.ease.InQuad
 
--- BUG: These keys are the literal strings "MOVETYPE_NONE", etc. (not the enum values), so the
--- BAD_MOVETYPES check in cantFastFall never matches. See BUGS.md
 local BAD_MOVETYPES = {
-    ["MOVETYPE_NONE"] = true,
-    ["MOVETYPE_NOCLIP"] = true,
-    ["MOVETYPE_LADDER"] = true,
-    ["MOVETYPE_OBSERVER"] = true
+    [MOVETYPE_NONE] = true,
+    [MOVETYPE_NOCLIP] = true,
+    [MOVETYPE_LADDER] = true,
+    [MOVETYPE_OBSERVER] = true
 }
 
 local FALL_SOUND_FADE_IN = 0.75
@@ -71,9 +69,8 @@ local function createVictimDamageWatcher( powerup )
         dir = Angle( pitch, ang.yaw, 0 ):Forward()
 
         if victim:IsPlayer() then
-            -- BUG: clampedKnockback is unused (the unclamped knockback is applied). See BUGS.md
             local clampedKnockback = math.min( knockback, powerup.knockbackMax )
-            local velToAdd = dir * knockback + Vector( 0, 0, 250 ) -- Still need to add some minumum upwards velocity to counteract ground stickiness
+            local velToAdd = dir * clampedKnockback + Vector( 0, 0, 250 ) -- Still need to add some minumum upwards velocity to counteract ground stickiness
 
             victim:SetVelocity( velToAdd )
             damageInfo:SetDamageForce( velToAdd * 100 ) -- Apply forces to the death ragdoll, in case the player dies
@@ -274,8 +271,7 @@ local function doSpeedSounds( powerup, speed )
             powerup.owner:EmitSound( "weapons/mortar/mortar_shell_incomming1.wav", 150, 60, 0.5, CHAN_AUTO, 0, 0, filter )
         end
 
-        -- BUG: This sets nextUpToSpeedSound instead of nextUpToTerminalSpeedSound. See BUGS.md
-        powerup.nextUpToSpeedSound = CurTime() + 15
+        powerup.nextUpToTerminalSpeedSound = CurTime() + 15
     end
 end
 

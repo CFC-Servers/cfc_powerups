@@ -28,7 +28,7 @@ function POWERUP.Init( powerup, ply )
     local duration = getConf( "feather_duration" )
 
     timer.Create( powerup.timerName, duration, 1, function()
-        -- BUG: This never removes the powerup, so Feather doesn't expire on its own. See BUGS.md
+        PowerupManager.remove( powerup )
     end )
 end
 

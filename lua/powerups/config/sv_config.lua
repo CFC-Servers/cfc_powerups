@@ -306,7 +306,7 @@ return {
     },
 
     ["cfc_powerups_magnetic_crossbow_cone_arc"] = {
-        default = 20,
+        default = 35,
         helpText = "What arc degree to use when calculating targeting cone"
     },
 

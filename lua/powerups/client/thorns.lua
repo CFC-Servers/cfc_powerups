@@ -60,8 +60,9 @@ end
 local function drawThorns()
     local now = CurTime()
 
-    -- BUG: Removes from thorns while iterating it with pairs. See BUGS.md
-    for i, thorn in pairs( thorns ) do
+    -- Iterate backwards so expired thorns can be removed while looping
+    for i = #thorns, 1, -1 do
+        local thorn = thorns[i]
         local amount = thorn.amount
         local createdAt = thorn.createdAt
         local segments = thorn.segments

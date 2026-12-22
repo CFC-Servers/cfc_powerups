@@ -8,13 +8,13 @@ local allowedToIgnite = {
     ["player"] = true
 }
 
--- NOTE: Currently unused
 local function playExplosionSound( pos )
-    local explosionSound = "ambient/fire/gascan_ignite1.wav"
+    local explosionSound = getConf( "hotshot_explosion_sound" )
+    local explosionSoundLevel = Clamp( getConf( "hotshot_explosion_sound_level" ), 20, 180 )
     local explosionPitch = 100
     local explosionVolume = 1
 
-    sound.Play( explosionSound, pos, 100, explosionPitch, explosionVolume )
+    sound.Play( explosionSound, pos, explosionSoundLevel, explosionPitch, explosionVolume )
 end
 
 local function playExplosionEffect( pos )
@@ -45,6 +45,7 @@ local function explodeWatcher( ply )
     local scaledDamage = Clamp( baseDamage * burningDamage, 10, maxExplosionDamage )
 
     playExplosionEffect( ply:GetPos() )
+    playExplosionSound( ply:GetPos() )
     CFCPowerups.Logger:info( "Exploding " .. tostring( ply:Nick() ) .. " with a radius of " .. scaledRadius .. " units. (" .. scaledDamage .. " extra burning damage)" )
 
     util.BlastDamage( powerup.damageInflictor, powerup.owner, ply:WorldSpaceCenter(), scaledRadius, scaledDamage )

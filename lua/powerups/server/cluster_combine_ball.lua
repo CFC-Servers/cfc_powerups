@@ -41,8 +41,7 @@ local function configureClusterBall( ball )
 end
 
 local function giveAmmo( powerup, count )
-    -- BUG: This gives count + 1 ammo. See BUGS.md
-    for _ = 1, count + 1 do
+    for _ = 1, count do
         powerup.owner:Give( "item_ammo_ar2_altfire" )
     end
 end
@@ -75,7 +74,7 @@ local function makeClusterFor( powerup, parent )
     spawner:Spawn()
     spawner:SetOwner( powerup.owner )
 
-    for _ = 0, getConf( "cball_balls_per_cluster" ) do
+    for _ = 1, getConf( "cball_balls_per_cluster" ) do
         spawner:Fire( "LaunchBall" )
     end
 

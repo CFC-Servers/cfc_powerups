@@ -93,8 +93,7 @@ PowerupManager = {
     apply = function( powerup )
         powerup.owner:SetNWBool( "HasPowerup", true )
 
-        -- BUG: The powerup id is always nil here. See BUGS.md
-        hook.Run( "CFC_Powerups_PowerupApplied", powerup.owner, nil )
+        hook.Run( "CFC_Powerups_PowerupApplied", powerup.owner, powerup.id )
 
         local definition = getDefinition( powerup )
         if definition.ApplyEffect then
@@ -103,8 +102,7 @@ PowerupManager = {
     end,
 
     refresh = function( powerup )
-        -- BUG: The powerup id is always nil here. See BUGS.md
-        hook.Run( "CFC_Powerups_PowerupRefreshed", powerup.owner, nil )
+        hook.Run( "CFC_Powerups_PowerupRefreshed", powerup.owner, powerup.id )
 
         local definition = getDefinition( powerup )
         if definition.Refresh then
@@ -115,8 +113,7 @@ PowerupManager = {
     remove = function( powerup )
         powerup.owner:SetNWBool( "HasPowerup", false )
 
-        -- BUG: The powerup id is always nil here. See BUGS.md
-        hook.Run( "CFC_Powerups_PowerupRemoved", powerup.owner, nil )
+        hook.Run( "CFC_Powerups_PowerupRemoved", powerup.owner, powerup.id )
 
         local definition = getDefinition( powerup )
         if definition.Remove then

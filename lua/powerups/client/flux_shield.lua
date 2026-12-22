@@ -55,10 +55,11 @@ local function createScreenEffect( shield )
 
         local minColor = 0.1
         local minBrightness = -0.3
+        local maxContrast = 1.4
 
         local tab = {}
         tab["$pp_colour_colour"] = Clamp( 1 - alpha, minColor, 1 )
-        tab["$pp_colour_contrast"] = 1 + alpha -- BUG: Unclamped (original never clamped to 1.4). See BUGS.md
+        tab["$pp_colour_contrast"] = Clamp( 1 + alpha, 1, maxContrast )
         tab["$pp_colour_brightness"] = Clamp( -0.3 * alpha, minBrightness, 1 )
         -- tab["$pp_colour_addb"] = 0.3 * alpha
         -- tab["$pp_colour_addg"] = 0.2 * alpha

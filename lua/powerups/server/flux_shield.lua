@@ -94,7 +94,7 @@ function POWERUP.Init( powerup )
     powerup.holo = createHolo( powerup )
     powerup.soundPath = "ambient/atmosphere/city_beacon_loop1.wav"
     powerup.shieldSound = CreateSound( powerup.holo, powerup.soundPath )
-    powerup.shieldSound:SetSoundLevel( 130 )
+    powerup.shieldSound:SetSoundLevel( getConf( "flux_shield_active_sound_level" ) )
 
     powerup.duration = getConf( "flux_shield_duration" )
     powerup.maxReduction = getConf( "flux_shield_max_reduction" )

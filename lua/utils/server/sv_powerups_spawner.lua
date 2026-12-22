@@ -77,8 +77,7 @@ PowerupSpawner = {
         powerup:SetPos( position + Vector( 0, 0, getConf( "spawn_height" ) ) )
         powerup:Spawn()
 
-        -- NOTE: The 90 is passed to getConf (and ignored), not to EmitSound. Kept as-is to preserve behavior.
-        powerup:EmitSound( getConf( "spawn_sound", 90 ) )
+        powerup:EmitSound( getConf( "spawn_sound" ), 90 )
 
         hook.Run( "CFC_Powerups_PowerupSpawned", powerup )
 

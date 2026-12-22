@@ -170,8 +170,7 @@ function POWERUP.ApplyEffect( powerup )
 
     powerup.owner:SetNWBool( "CFC_Powerups-HasThorns", true )
 
-    -- BUG: This reads the global `duration` (normally nil) instead of powerup.duration. See BUGS.md
-    powerup.owner:ChatPrint( "You've gained " .. tostring( duration ) .. " seconds of the Thorns Powerup" )
+    powerup.owner:ChatPrint( "You've gained " .. powerup.duration .. " seconds of the Thorns Powerup" )
 end
 
 function POWERUP.Refresh( powerup )

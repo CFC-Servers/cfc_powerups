@@ -52,8 +52,7 @@ function POWERUP.ApplyEffect( powerup )
 end
 
 function POWERUP.Refresh( powerup )
-    -- BUG: This restarts the ammo refresh timer instead of the duration timer. See BUGS.md
-    timer.Start( powerup.ensureAmmoTimer )
+    timer.Start( powerup.durationTimer )
     powerup.owner:ChatPrint( "You've refreshed the duration of the Ammo Powerup" )
 end
 
